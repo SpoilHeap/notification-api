@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using NotificationApi.Application.ApiAccess;
 using NotificationApi.Application.Audit;
+using NotificationApi.Application.Channels;
 using NotificationApi.Application.Contacts;
 using NotificationApi.Application.Discovery;
 using NotificationApi.Application.Events;
@@ -72,11 +73,16 @@ public static class DependencyInjection
         services.AddScoped<AttemptDelivery>();
         services.AddScoped<RecoverInterruptedDeliveries>();
         services.AddScoped<AbandonDelivery>();
+        services.AddScoped<GetNotification>();
 
         services.AddScoped<GetSmsToSettings>();
         services.AddScoped<SaveSmsToSettings>();
         services.AddScoped<RemoveSmsToSettings>();
         services.AddScoped<ReadSmsToCredentials>();
+
+        // GET /channels (AC42). Telegram adds its own IChannelConfiguration when it ships.
+        services.AddScoped<IChannelConfiguration, SmsToChannelConfiguration>();
+        services.AddScoped<GetChannels>();
         return services;
     }
 }

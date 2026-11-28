@@ -98,6 +98,88 @@
         }
       }
     },
+    "/api/v1/notifications/{id}": {
+      "get": {
+        "tags": [
+          "v1"
+        ],
+        "summary": "A notification and the current state of each delivery, in the order of the 202 response. No message, title or address. 404 for an unknown or malformed id.",
+        "operationId": "GetNotification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channels": {
+      "get": {
+        "tags": [
+          "v1"
+        ],
+        "summary": "Whether each channel (telegram, then sms) has its credentials saved. It doesn't check that they work.",
+        "operationId": "GetChannels",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/recipients": {
       "get": {
         "tags": [
@@ -240,6 +322,38 @@
   },
   "components": {
     "schemas": {
+      "ChannelResponse": {
+        "required": [
+          "name",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "`telegram` or `sms`."
+          },
+          "status": {
+            "type": "string",
+            "description": "`configured` when its credentials are saved, otherwise `not_configured`."
+          }
+        }
+      },
+      "ChannelsResponse": {
+        "required": [
+          "channels"
+        ],
+        "type": "object",
+        "properties": {
+          "channels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChannelResponse"
+            },
+            "description": "Always telegram, then sms."
+          }
+        }
+      },
       "HttpValidationProblemDetails": {
         "type": "object",
         "properties": {
@@ -284,6 +398,130 @@
                 "type": "string"
               }
             }
+          }
+        }
+      },
+      "NotificationDeliveryStatusResponse": {
+        "required": [
+          "delivery_id",
+          "contact",
+          "via",
+          "channel",
+          "status",
+          "attempts",
+          "last_error",
+          "next_attempt_at",
+          "last_attempt_at",
+          "completed_at"
+        ],
+        "type": "object",
+        "properties": {
+          "delivery_id": {
+            "type": "string",
+            "description": "`dlv_` plus 32 lower-case hex digits, as in the 202."
+          },
+          "contact": {
+            "type": "string",
+            "description": "The contact's handle name, without `contact:`."
+          },
+          "via": {
+            "type": "string",
+            "description": "The handle from `to` that reached the contact."
+          },
+          "channel": {
+            "type": "string",
+            "description": "`telegram` or `sms`."
+          },
+          "status": {
+            "type": "string",
+            "description": "`queued`, `sending`, `sent`, `retrying` or `failed`."
+          },
+          "attempts": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "Attempts made so far (0 while first queued).",
+            "format": "int32"
+          },
+          "last_error": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The last attempt's error (phone numbers masked, at most 500 characters), or null. Null once sent."
+          },
+          "next_attempt_at": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When the next attempt is due, while queued or retrying; otherwise null (UTC, to the second).",
+            "format": "date-time"
+          },
+          "last_attempt_at": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When the last attempt started, or null before the first (UTC, to the second).",
+            "format": "date-time"
+          },
+          "completed_at": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When it became sent or failed, otherwise null (UTC, to the second).",
+            "format": "date-time"
+          }
+        }
+      },
+      "NotificationResponse": {
+        "required": [
+          "notification_id",
+          "priority",
+          "tag",
+          "source",
+          "created_at",
+          "deliveries"
+        ],
+        "type": "object",
+        "properties": {
+          "notification_id": {
+            "type": "string",
+            "description": "`ntf_` plus 32 lower-case hex digits."
+          },
+          "priority": {
+            "type": "string",
+            "description": "The request's priority: low, normal, high or critical."
+          },
+          "tag": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The request's tag, or null."
+          },
+          "source": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The request's source, or null."
+          },
+          "created_at": {
+            "type": "string",
+            "description": "When it was accepted (UTC, to the second).",
+            "format": "date-time"
+          },
+          "deliveries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationDeliveryStatusResponse"
+            },
+            "description": "The current state of each delivery, in the order of the 202 response."
           }
         }
       },

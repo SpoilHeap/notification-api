@@ -1,6 +1,6 @@
-# Notification API: Spec (v1.4)
+# Notification API: Spec (v1.5)
 
-Status: **final for v1** (2026-11-23). Spikes passed on HA OS (2026-11-25), see §13. v1.1 (2026-11-27) adds the integration contract found while building `notification-api-ha`: §4.2–§4.4, AC35–AC37 and AC43–AC45. v1.2 (2026-11-27) pins the exact wire details of §4.2–§4.4 (secret encoding, signature bytes, envelope format, ETag matching, the `webhook.test` event and a signature test vector), so both repos implement the same bytes. v1.3 (2026-11-27) fixes the contacts and groups decisions found while building them: what changes the recipients revision (§4.2), how `recipients.changed` is sent (§4.4), endpoint verification (§6), the data model and audit log (§7), and deletion and routing rules (§12.5). v1.4 (2026-11-27) settles the `/notify` request rules (§4.1) and the retry and SMS.to settings for delivery (§5, §6), and, while building delivery, pins the id formats and response fields (§4.1), the `delivery.*` event data (§4.4), the delivery worker and restart rule (§5, [ADR 0014](adr/0014-persisted-delivery-queue.md)), the SMS.to wire format (§6) and the Notification, Delivery and Settings data (§7). Source brief: `brief.md`. Build standards: `engineering_standards.md`.
+Status: **final for v1** (2026-11-23). Spikes passed on HA OS (2026-11-25), see §13. v1.1 (2026-11-27) adds the integration contract found while building `notification-api-ha`: §4.2–§4.4, AC35–AC37 and AC43–AC45. v1.2 (2026-11-27) pins the exact wire details of §4.2–§4.4 (secret encoding, signature bytes, envelope format, ETag matching, the `webhook.test` event and a signature test vector), so both repos implement the same bytes. v1.3 (2026-11-27) fixes the contacts and groups decisions found while building them: what changes the recipients revision (§4.2), how `recipients.changed` is sent (§4.4), endpoint verification (§6), the data model and audit log (§7), and deletion and routing rules (§12.5). v1.4 (2026-11-27) settles the `/notify` request rules (§4.1) and the retry and SMS.to settings for delivery (§5, §6), and, while building delivery, pins the id formats and response fields (§4.1), the `delivery.*` event data (§4.4), the delivery worker and restart rule (§5, [ADR 0014](adr/0014-persisted-delivery-queue.md)), the SMS.to wire format (§6) and the Notification, Delivery and Settings data (§7). v1.5 (2026-11-28) pins the `GET /notifications/{id}` and `GET /channels` responses (§4.2) and what the integration does with them (§11). Source brief: `brief.md`. Build standards: `engineering_standards.md`.
 
 ## 1. Guiding principle
 
@@ -114,7 +114,33 @@ Errors: `400` unknown handle or invalid payload, `401` bad token, `422` zero del
   - Every 200 and 304 response carries it as a strong `ETag`: the revision in double quotes, e.g. `ETag: "17"`.
   - With `If-None-Match` set to the current ETag (`"17"`), the add-on answers **304 Not Modified** with no body. Any other value, or no header, gets 200. Matching follows RFC 9110 (a list of tags, `*`, and `W/"17"` all match). Polling is then cheap.
   - A new database has no contacts or groups, so `recipients` is `[]`.
-- `GET /notifications/{id}`, `GET /channels`
+- `GET /notifications/{id}` (v1.5, AC41): the notification and the **current** state of every delivery.
+  ```json
+  {
+    "notification_id": "ntf_019ac63f8e407c3a9d1b2e4f5a6b7c8d",
+    "priority": "high",
+    "tag": "front_door_alarm",
+    "source": "automation.front_door",
+    "created_at": "2026-11-27T16:15:20Z",
+    "deliveries": [
+      { "delivery_id": "dlv_019ac63f8e417d0c8a2b3c4d5e6f7a8b", "contact": "alice", "via": "group:family", "channel": "sms",
+        "status": "retrying", "attempts": 1, "last_error": "SMS.to answered HTTP 503: Service Unavailable",
+        "next_attempt_at": "2026-11-27T16:15:50Z", "last_attempt_at": "2026-11-27T16:15:20Z", "completed_at": null }
+    ]
+  }
+  ```
+  - `deliveries` is in the order of the 202 response (`position`). `delivery_id`, `contact`, `via` and `channel` are the 202 values; `status` is one of `queued`, `sending`, `sent`, `retrying`, `failed`.
+  - `tag` and `source` are the request's values or `null`; `priority` is the request's value. The message and title are **not** returned, and neither is the endpoint address or the provider message id (no PII, §1).
+  - `attempts` is the number of attempts made so far (0 while first queued). `last_error` is the last failed attempt's error, masked and at most 500 characters as in `delivery.failed` (§4.4), or `null` when there is none. It is `null` once `sent`, even when an earlier attempt failed; while a retry is `sending` it is still the previous attempt's error.
+  - `next_attempt_at` is set only while `queued` or `retrying`, otherwise `null` (while first queued it equals `created_at`: due at once). `last_attempt_at` is when the last attempt started, `null` before the first. `completed_at` is set once `sent` or `failed`. All times are ISO 8601 UTC with a `Z` suffix, truncated to the second (`2026-11-27T16:15:20Z`, never fractions).
+  - An unknown id, a malformed id, or a notification removed by the retention purge (AC73) returns **404** `ProblemDetails`. Every key above is always present.
+- `GET /channels` (v1.5, AC42): whether each channel can send.
+  ```json
+  { "channels": [ { "name": "telegram", "status": "not_configured" }, { "name": "sms", "status": "configured" } ] }
+  ```
+  - Always both channels, in this order. `status` is `configured` or `not_configured`.
+  - `sms` is `configured` when an SMS.to API key is saved on the Settings page (the sender ID is optional). It says nothing about whether the key is valid: a bad key shows up as failed deliveries.
+  - `telegram` is `configured` when a bot token is saved. Until Telegram ships (AC60–AC63, AC70) it is always `not_configured`.
 
 `GET /health` is at the root (`http://<addon-hostname>:8080/health`), not under `/api/v1`. It's anonymous, for the Docker HEALTHCHECK.
 
@@ -323,6 +349,8 @@ Layering, testing and CI rules are in `engineering_standards.md`. Summary:
 - Recipient refresh: immediately on `recipients.changed`, **and** by polling `GET /recipients` with `If-None-Match` every 30 s, because webhook events are best-effort (AC34, AC93).
 - `instance_id` change (add-on reinstalled with a fresh database): reload the entry and rebuild entities from `/recipients`.
 - On entry removal: `DELETE /webhook`.
+- Channels (v1.5): one diagnostic binary sensor per channel (`SMS configured`, `Telegram configured`), read from `GET /channels` on the 60 s connectivity poll. An add-on without `/channels` (404, v0.6.0 and older) leaves them unavailable without failing the poll.
+- Delivery status (v1.5): the `notification_api.get_notification` action takes a `notification_id` and returns the `GET /notifications/{id}` body as its response (response-only). An unknown id raises a translated `ServiceValidationError`.
 
 ## 12. Acceptance criteria (v1)
 

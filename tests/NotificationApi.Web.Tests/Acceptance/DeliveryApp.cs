@@ -58,11 +58,17 @@ internal sealed class DeliveryApp : IAsyncDisposable
     /// <param name="worker">Run the delivery worker (false to leave deliveries queued, e.g. before a restart).</param>
     /// <param name="factory">A factory to use, e.g. one that shares a data path.</param>
     /// <param name="telegram">Register the Telegram fake (false: no Telegram channel at all, as in production today).</param>
+    /// <param name="start">With <paramref name="fakeTime"/>, the fake clock's start (default: now).</param>
     public static async Task<DeliveryApp> StartAsync(
-        bool fakeTime = false, bool channels = true, bool worker = true, NotificationApiFactory? factory = null, bool telegram = true)
+        bool fakeTime = false,
+        bool channels = true,
+        bool worker = true,
+        NotificationApiFactory? factory = null,
+        bool telegram = true,
+        DateTimeOffset? start = null)
     {
         factory ??= new NotificationApiFactory();
-        var time = fakeTime ? new FakeTimeProvider(DateTimeOffset.UtcNow) : null;
+        var time = fakeTime ? new FakeTimeProvider(start ?? DateTimeOffset.UtcNow) : null;
         var clock = (TimeProvider?)time ?? TimeProvider.System;
         var telegramFake = new RecordingChannel(ChannelType.Telegram) { Time = clock };
         var smsFake = new RecordingChannel(ChannelType.Sms) { Time = clock };
@@ -169,6 +175,25 @@ internal sealed class DeliveryApp : IAsyncDisposable
         var text = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         response.StatusCode.ShouldBe(HttpStatusCode.Accepted, text);
         return new Accepted(text);
+    }
+
+    /// <summary>A <c>GET</c> under <c>/api/v1</c> with the API token. Dispose the response.</summary>
+    public Task<HttpResponseMessage> GetAsync(string path) => GetWithTokenAsync(path, Token);
+
+    /// <summary>A <c>GET</c> under <c>/api/v1</c> with <paramref name="token"/>, or no token when null. Dispose the response.</summary>
+    public async Task<HttpResponseMessage> GetWithTokenAsync(string path, string? token)
+    {
+        using var request = TestRequests.Api(HttpMethod.Get, "/api/v1" + path, token);
+        return await Client.SendAsync(request, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary><c>GET /api/v1/notifications/{id}</c> that must succeed: checks the 200 and returns the body.</summary>
+    public async Task<JsonElement> GetNotificationAsync(string notificationId)
+    {
+        using var response = await GetAsync("/notifications/" + notificationId);
+        var text = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, text);
+        return JsonDocument.Parse(text).RootElement.Clone();
     }
 
     public Task<IReadOnlyList<Delivery>> DeliveriesAsync(string notificationId) => InScopeAsync(sp =>
