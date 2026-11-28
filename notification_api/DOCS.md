@@ -80,6 +80,10 @@ The add-on answers at once and sends in the background. A failed send is tried a
 add-on. A message that was being sent at the very moment the add-on crashed is reported as failed
 rather than sent again, so nobody gets it twice. Telegram deliveries fail until Telegram linking arrives.
 
+The add-on's API also reports each notification's deliveries by its id (status, attempts and the last
+error, never the message or addresses), and whether SMS and Telegram are configured. SMS counts as
+configured once an API key is saved, whether or not the key works.
+
 ## Home Assistant integration
 
 The companion integration (`notification-api-ha`, installed through HACS) is discovered automatically

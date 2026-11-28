@@ -3,7 +3,7 @@ using NotificationApi.Domain.Notifications;
 
 namespace NotificationApi.Application.Notifications;
 
-/// <summary>Priority and channel names as the API spells them: exact lower case (spec §4.1 "Case").</summary>
+/// <summary>Priority, channel and delivery status names as the API spells them: exact lower case (spec §4.1 "Case").</summary>
 public static class WireNames
 {
     private static readonly Dictionary<string, Priority> Priorities = new(StringComparer.Ordinal)
@@ -33,4 +33,14 @@ public static class WireNames
     public static string Of(ChannelType channel) => Channels.Single(c => c.Value == channel).Key;
 
     public static string Of(Priority priority) => Priorities.Single(p => p.Value == priority).Key;
+
+    public static string Of(DeliveryStatus status) => status switch
+    {
+        DeliveryStatus.Queued => "queued",
+        DeliveryStatus.Sending => "sending",
+        DeliveryStatus.Sent => "sent",
+        DeliveryStatus.Retrying => "retrying",
+        DeliveryStatus.Failed => "failed",
+        _ => throw new ArgumentOutOfRangeException(nameof(status), status, "Unknown delivery status."),
+    };
 }

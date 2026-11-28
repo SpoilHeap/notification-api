@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NotificationApi.Application.ApiAccess;
 using NotificationApi.Application.Audit;
+using NotificationApi.Application.Channels;
 using NotificationApi.Application.Common;
 using NotificationApi.Application.Contacts;
 using NotificationApi.Application.Discovery;
@@ -69,6 +70,7 @@ public sealed class DependencyInjectionTests
         [
             typeof(SendNotification), typeof(ProcessDueDeliveries), typeof(AttemptDelivery), typeof(RecoverInterruptedDeliveries),
             typeof(GetSmsToSettings), typeof(SaveSmsToSettings), typeof(RemoveSmsToSettings), typeof(ReadSmsToCredentials),
+            typeof(GetNotification), typeof(GetChannels),
         ];
         deliveryUseCases.ShouldAllBe(t => scope.ServiceProvider.GetService(t) != null);
         provider.GetRequiredService<DeliveryWakeUp>().ShouldBeSameAs(provider.GetRequiredService<DeliveryWakeUp>());

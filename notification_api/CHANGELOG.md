@@ -3,6 +3,12 @@
 All notable changes to this add-on are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- `GET /api/v1/notifications/{id}` returns a notification's priority, tag, source and creation time, and the current state of each delivery in the order of the `202` answer: status, attempts, the last error, and when it was last tried, is next due and finished. It never returns the message, title or addresses. An unknown id gets `404`.
+- `GET /api/v1/channels` reports whether each channel is configured: SMS once an SMS.to API key is saved on the Settings page. Telegram shows as not configured until it arrives.
+
 ## [0.6.0] - 2026-11-27
 
 ### Added

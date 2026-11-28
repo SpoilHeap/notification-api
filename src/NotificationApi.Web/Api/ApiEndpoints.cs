@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http.HttpResults;
+using NotificationApi.Application.Channels;
 using NotificationApi.Application.Common;
 using NotificationApi.Application.Instances;
 using NotificationApi.Application.Notifications;
@@ -40,6 +41,15 @@ internal static class ApiEndpoints
             .WithSummary("Queues a notification for the given handles and answers 202 at once; delivery happens in the background. 400 for an invalid payload or unknown handle, 422 when nothing would be delivered.")
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        api.MapGet("/notifications/{id}", GetNotificationAsync)
+            .WithName("GetNotification")
+            .WithSummary("A notification and the current state of each delivery, in the order of the 202 response. No message, title or address. 404 for an unknown or malformed id.")
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        api.MapGet("/channels", GetChannelsAsync)
+            .WithName("GetChannels")
+            .WithSummary("Whether each channel (telegram, then sms) has its credentials saved. It doesn't check that they work.");
 
         api.MapGet("/recipients", GetRecipientsAsync)
             .WithName("GetRecipients")
@@ -83,6 +93,21 @@ internal static class ApiEndpoints
         return result.Error.Code == Error.ValidationCode
             ? TypedResults.ValidationProblem(result.Error.FieldErrors, detail: result.Error.Message)
             : TypedResults.Problem(result.Error.Message, statusCode: StatusCodes.Status422UnprocessableEntity, title: NotificationErrors.NoDeliveriesTitle);
+    }
+
+    private static async Task<Results<Ok<NotificationResponse>, ProblemHttpResult>> GetNotificationAsync(
+        string id, GetNotification getNotification, CancellationToken cancellationToken)
+    {
+        var details = await getNotification.HandleAsync(id, cancellationToken);
+        return details is null
+            ? TypedResults.Problem("No notification has this id.", statusCode: StatusCodes.Status404NotFound)
+            : TypedResults.Ok(NotificationResponse.From(details));
+    }
+
+    private static async Task<Ok<ChannelsResponse>> GetChannelsAsync(GetChannels getChannels, CancellationToken cancellationToken)
+    {
+        var channels = await getChannels.HandleAsync(cancellationToken);
+        return TypedResults.Ok(new ChannelsResponse([.. channels.Select(c => new ChannelResponse(c.Name, c.Status))]));
     }
 
     private static async Task<Results<Ok<RecipientsResponse>, StatusCodeHttpResult>> GetRecipientsAsync(
@@ -183,6 +208,68 @@ internal sealed record NotifyResponse(string NotificationId, IReadOnlyList<Notif
 /// <param name="Channel"><c>telegram</c> or <c>sms</c>.</param>
 /// <param name="Status">Always <c>queued</c> here; later states arrive as events.</param>
 internal sealed record NotifyDeliveryResponse(string DeliveryId, string Contact, string Via, string Channel, string Status);
+
+/// <param name="NotificationId"><c>ntf_</c> plus 32 lower-case hex digits.</param>
+/// <param name="Priority">The request's priority: low, normal, high or critical.</param>
+/// <param name="Tag">The request's tag, or null.</param>
+/// <param name="Source">The request's source, or null.</param>
+/// <param name="CreatedAt">When it was accepted (UTC, to the second).</param>
+/// <param name="Deliveries">The current state of each delivery, in the order of the 202 response.</param>
+internal sealed record NotificationResponse(
+    string NotificationId,
+    string Priority,
+    string? Tag,
+    string? Source,
+    DateTime CreatedAt,
+    IReadOnlyList<NotificationDeliveryStatusResponse> Deliveries)
+{
+    public static NotificationResponse From(NotificationDetails details) => new(
+        details.NotificationId,
+        details.Priority,
+        details.Tag,
+        details.Source,
+        details.CreatedAt.UtcDateTime,
+        [.. details.Deliveries.Select(d => new NotificationDeliveryStatusResponse(
+            d.DeliveryId,
+            d.Contact,
+            d.Via,
+            d.Channel,
+            d.Status,
+            d.Attempts,
+            d.LastError,
+            d.NextAttemptAt?.UtcDateTime,
+            d.LastAttemptAt?.UtcDateTime,
+            d.CompletedAt?.UtcDateTime))]);
+}
+
+/// <param name="DeliveryId"><c>dlv_</c> plus 32 lower-case hex digits, as in the 202.</param>
+/// <param name="Contact">The contact's handle name, without <c>contact:</c>.</param>
+/// <param name="Via">The handle from <c>to</c> that reached the contact.</param>
+/// <param name="Channel"><c>telegram</c> or <c>sms</c>.</param>
+/// <param name="Status"><c>queued</c>, <c>sending</c>, <c>sent</c>, <c>retrying</c> or <c>failed</c>.</param>
+/// <param name="Attempts">Attempts made so far (0 while first queued).</param>
+/// <param name="LastError">The last attempt's error (phone numbers masked, at most 500 characters), or null. Null once sent.</param>
+/// <param name="NextAttemptAt">When the next attempt is due, while queued or retrying; otherwise null (UTC, to the second).</param>
+/// <param name="LastAttemptAt">When the last attempt started, or null before the first (UTC, to the second).</param>
+/// <param name="CompletedAt">When it became sent or failed, otherwise null (UTC, to the second).</param>
+internal sealed record NotificationDeliveryStatusResponse(
+    string DeliveryId,
+    string Contact,
+    string Via,
+    string Channel,
+    string Status,
+    int Attempts,
+    string? LastError,
+    DateTime? NextAttemptAt,
+    DateTime? LastAttemptAt,
+    DateTime? CompletedAt);
+
+/// <param name="Channels">Always telegram, then sms.</param>
+internal sealed record ChannelsResponse(IReadOnlyList<ChannelResponse> Channels);
+
+/// <param name="Name"><c>telegram</c> or <c>sms</c>.</param>
+/// <param name="Status"><c>configured</c> when its credentials are saved, otherwise <c>not_configured</c>.</param>
+internal sealed record ChannelResponse(string Name, string Status);
 
 /// <param name="Ok">Always true: a valid token reached the API.</param>
 /// <param name="Version">The add-on version, matching <c>config.yaml</c> in released images.</param>

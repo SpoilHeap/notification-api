@@ -56,9 +56,11 @@ On startup the app applies any pending database migrations and generates the API
 curl -H "Authorization: Bearer <token>" http://localhost:8080/api/v1/ping
 curl -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \
   -d '{"to":["contact:alice"],"message":"Hello","priority":"normal"}' http://localhost:8080/api/v1/notify
+curl -H "Authorization: Bearer <token>" http://localhost:8080/api/v1/notifications/<notification_id>
+curl -H "Authorization: Bearer <token>" http://localhost:8080/api/v1/channels
 ```
 
-Deliveries are sent by a background worker. Locally there is no Telegram channel yet, and SMS goes to the real SMS.to only once an API key is saved on the **Settings** page; until then SMS deliveries fail with "SMS.to is not configured".
+Deliveries are sent by a background worker; `GET /notifications/{id}` shows where each one is (queued, sending, sent, retrying or failed), and `GET /channels` whether each channel is configured. Locally there is no Telegram channel yet, and SMS goes to the real SMS.to only once an API key is saved on the **Settings** page; until then SMS deliveries fail with "SMS.to is not configured".
 
 Without fake Ingress (any environment other than Development), the UI answers 403 unless the request comes from the Ingress proxy (`Ingress:TrustedProxyAddress`, default `172.30.32.2`). `/health` is always anonymous.
 
