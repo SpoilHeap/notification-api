@@ -34,7 +34,7 @@ person, `group:family` for a group. You set these up in the add-on's web UI.
    Only channels the contact has set up can be ticked, and a priority with nothing ticked sends nothing
    to that contact. Removing the SMS number also removes SMS from the routing.
 
-Telegram shows **Not linked — coming soon**: linking a Telegram chat comes in a later version.
+To reach the contact on Telegram, link their Telegram chat: see [Link a contact's Telegram](#link-a-contacts-telegram).
 
 ### Add a group
 
@@ -83,7 +83,36 @@ BotFather) is saved without a warning.
 **Remove Telegram bot token** stops Telegram sending: Telegram deliveries then fail with "Telegram is
 not configured" until a token is saved again. Linked contacts stay linked.
 
-Linking a contact's Telegram chat (a link and QR code on the contact's page) comes in a later version.
+### Link a contact's Telegram
+
+A contact's Telegram chat can only be added by the person themselves, through a one-time link (nobody
+types a chat id):
+
+1. Save the bot token first (above). Until then **Link Telegram** on the contact's page is greyed out.
+2. On the contact's page, click **Link Telegram**. The page shows a link like
+   `https://t.me/<your bot>?start=…`, a **Copy** button and a QR code.
+3. Send the link to the person, or let them scan the QR code with their phone. They open it in
+   Telegram and press **Start**.
+4. Within a few seconds the bot answers *"You're linked as <name>. Notifications from Home Assistant
+   will arrive here."* and the page shows **Linked**. Reload it to tick Telegram in the routing.
+
+A link works **once**, for **24 hours**, and only the newest link of a contact works: clicking
+**Link Telegram** again replaces the previous one. A used or expired link gets the answer *"This link
+has expired or was already used. Ask for a new one."* and changes nothing. The page shows when the
+contact was linked, never their chat id.
+
+**Re-link Telegram** makes a new link for an already linked contact, for example when they get a new
+phone number or account: their new chat replaces the old one and the routing is kept. **Remove
+Telegram** unlinks them and takes Telegram out of their routing; the bot doesn't tell them.
+
+The bot only answers private chats. Anything else people send it gets *"This bot sends notifications
+from Home Assistant. To receive them, open the link you were given."*, and messages in groups are
+ignored.
+
+The add-on fetches the bot's messages itself (long polling), so nothing needs to be reachable from the
+internet. Only one program can do that per bot: if the log shows *409 Conflict*, another program is
+using the same bot token, or a webhook is set for the bot. Stop the other program (or delete the
+webhook) and linking works again by itself; the add-on never removes a webhook.
 
 ## SMS (SMS.to)
 

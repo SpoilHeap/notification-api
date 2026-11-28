@@ -16,6 +16,36 @@ public interface ITelegramBotApi
 
     /// <summary><c>sendMessage</c>, link previews off. Returns Telegram's <c>message_id</c> (null if it gave none).</summary>
     Task<Result<long?>> SendMessageAsync(string botToken, TelegramOutgoingMessage message, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// <c>getUpdates</c> as a long poll: <c>timeout</c> <see cref="TelegramPolling.LongPollTimeout"/>,
+    /// <c>allowed_updates: ["message"]</c>. Asking with <paramref name="offset"/> confirms every update before it, so
+    /// Telegram stops sending those. Returns the updates in order (empty when the poll timed out with none).
+    /// </summary>
+    Task<Result<IReadOnlyList<TelegramUpdate>>> GetUpdatesAsync(string botToken, long? offset, CancellationToken cancellationToken);
+}
+
+public static class TelegramPolling
+{
+    /// <summary>The <c>getUpdates</c> long-poll <c>timeout</c> (spec §6 "Poller"). The HTTP timeout must be longer.</summary>
+    public static readonly TimeSpan LongPollTimeout = TimeSpan.FromSeconds(25);
+}
+
+/// <summary>An update from <c>getUpdates</c>. Only <c>message</c> updates are asked for.</summary>
+/// <param name="UpdateId">Increasing; the next poll's offset is the last one + 1.</param>
+/// <param name="Message">The message, or null for any other kind of update.</param>
+public sealed record TelegramUpdate(long UpdateId, TelegramIncomingMessage? Message);
+
+/// <param name="ChatId">The chat it came from (for a private chat, the person's user id).</param>
+/// <param name="ChatType"><c>private</c>, <c>group</c>, <c>supergroup</c> or <c>channel</c>.</param>
+/// <param name="Text">The text, or null for a photo, sticker…. It can hold a link token: never logged.</param>
+public sealed record TelegramIncomingMessage(long ChatId, string ChatType, string? Text)
+{
+    public const string PrivateChat = "private";
+
+    public bool IsPrivate => ChatType == PrivateChat;
+
+    public override string ToString() => $"TelegramIncomingMessage {{ chat redacted, ChatType = {ChatType}, text redacted }}";
 }
 
 /// <summary>A bot, from <c>getMe</c>.</summary>

@@ -17,6 +17,9 @@ internal sealed class InMemoryRecipients : IContactRepository, IGroupRepository
     public Task<Contact?> FindByHandleAsync(Handle handle, CancellationToken cancellationToken) =>
         Task.FromResult(Contacts.SingleOrDefault(c => c.Handle == handle));
 
+    public Task<Contact?> FindByIdAsync(ContactId id, CancellationToken cancellationToken) =>
+        Task.FromResult(Contacts.SingleOrDefault(c => c.Id == id));
+
     public Task<bool> ExistsAsync(Handle handle, CancellationToken cancellationToken) =>
         Task.FromResult(handle.Type == HandleType.Contact ? Contacts.Any(c => c.Handle == handle) : Groups.Any(g => g.Handle == handle));
 

@@ -34,9 +34,11 @@ public sealed class TelegramSettingsTests
         _telegram.Bots[OtherBotToken] = new TelegramBot(987654321, "other_bot");
     }
 
-    private SaveTelegramSettings Save => new(_settings, _protector, _telegram, _journal, new AuditTrail(_audit, _time), _time, _log);
+    private readonly TelegramBotChanges _changes = new();
 
-    private RemoveTelegramSettings Remove => new(_settings, _journal, new AuditTrail(_audit, _time), _time, NullLogger<RemoveTelegramSettings>.Instance);
+    private SaveTelegramSettings Save => new(_settings, _protector, _telegram, _journal, new AuditTrail(_audit, _time), _changes, _time, _log);
+
+    private RemoveTelegramSettings Remove => new(_settings, _journal, new AuditTrail(_audit, _time), _changes, _time, NullLogger<RemoveTelegramSettings>.Instance);
 
     private ReadTelegramBotToken Read => new(_settings, _protector);
 
@@ -218,6 +220,24 @@ public sealed class TelegramSettingsTests
         _audit.Entries.ShouldAllBe(e => !e.Summary.Contains("AAH") && !e.Summary.Contains("AAF"));
         _log.Entries.ShouldNotBeEmpty();
         _log.Entries.ShouldAllBe(e => !e.Text.Contains(Token) && !e.Text.Contains(SameBotNewToken));
+    }
+
+    [Fact]
+    public async Task Saving_and_removing_the_token_restart_the_poller_but_a_refused_token_does_not()
+    {
+        var change = _changes.NextChange;
+        await SaveAsync("111111111:AAWrongWrongWrongWrongWrongWrongWron");
+        change.IsCompleted.ShouldBeFalse();
+
+        await SaveAsync(Token);
+        change.IsCompleted.ShouldBeTrue();
+
+        change = _changes.NextChange;
+        await SaveAsync(OtherBotToken); // needs confirmation: nothing saved
+        change.IsCompleted.ShouldBeFalse();
+
+        await Remove.HandleAsync(RecipientsHarness.Actor, CancellationToken.None);
+        change.IsCompleted.ShouldBeTrue();
     }
 
     [Fact]

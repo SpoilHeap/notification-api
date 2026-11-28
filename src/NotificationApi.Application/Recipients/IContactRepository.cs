@@ -6,6 +6,8 @@ public interface IContactRepository
 {
     Task<Contact?> FindByHandleAsync(Handle handle, CancellationToken cancellationToken);
 
+    Task<Contact?> FindByIdAsync(ContactId id, CancellationToken cancellationToken);
+
     Task<bool> ExistsAsync(Handle handle, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<Contact>> ListAsync(CancellationToken cancellationToken);

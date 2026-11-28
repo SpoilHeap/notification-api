@@ -127,7 +127,8 @@ public sealed class ContactPagesTests(NotificationApiFactory factory) : IClassFi
         using var ui = UiClient.For(factory);
         var page = await ui.CreateContactAsync("router", "Router");
 
-        page.ShouldContain("Not linked — coming soon");
+        page.ShouldContain("<span class=\"badge\">Not linked</span>");
+        page.ShouldNotContain("coming soon");
         page.ShouldContain("name=\"route-high\" value=\"sms\" aria-label=\"high via SMS\" disabled");
         page.ShouldContain("name=\"route-high\" value=\"telegram\" aria-label=\"high via Telegram\" disabled");
 

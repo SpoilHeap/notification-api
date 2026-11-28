@@ -66,6 +66,7 @@ public static class DependencyInjection
         services.AddScoped<IAuditLogRepository, AuditLogRepository>();
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<ISettingsRepository, SettingsRepository>();
+        services.AddScoped<ITelegramLinkRepository, TelegramLinkRepository>();
     }
 
     /// <summary>Data Protection keys live in /data/keys, so encrypted secrets and antiforgery tokens survive restarts, updates and backup restores.</summary>
@@ -155,14 +156,23 @@ public static class DependencyInjection
             .Validate(o => o.RequestTimeout > TimeSpan.Zero, "Telegram:RequestTimeout must be positive.")
             .ValidateOnStart();
 
-        services.AddHttpClient<ITelegramBotApi, TelegramBotClient>((sp, client) =>
-            {
-                var baseUrl = sp.GetRequiredService<IOptions<TelegramOptions>>().Value.BaseUrl.ToString();
-                client.BaseAddress = new Uri(baseUrl.EndsWith('/') ? baseUrl : baseUrl + "/");
-            })
+        static void TelegramBaseAddress(IServiceProvider sp, HttpClient client)
+        {
+            var baseUrl = sp.GetRequiredService<IOptions<TelegramOptions>>().Value.BaseUrl.ToString();
+            client.BaseAddress = new Uri(baseUrl.EndsWith('/') ? baseUrl : baseUrl + "/");
+        }
+
+        services.AddHttpClient(TelegramBotClient.RequestClient, TelegramBaseAddress)
             .RemoveAllLoggers() // the default logging writes the request URL, which holds the bot token
             .AddResilienceHandler("telegram", (pipeline, context) =>
                 pipeline.AddTimeout(context.ServiceProvider.GetRequiredService<IOptions<TelegramOptions>>().Value.RequestTimeout));
+
+        // getUpdates is a 25 s long poll, so it gets the long-poll timeout on top of the usual one.
+        services.AddHttpClient(TelegramBotClient.LongPollClient, TelegramBaseAddress)
+            .RemoveAllLoggers() // as above: the token is in the URL
+            .AddResilienceHandler("telegram-updates", (pipeline, context) =>
+                pipeline.AddTimeout(TelegramPolling.LongPollTimeout + context.ServiceProvider.GetRequiredService<IOptions<TelegramOptions>>().Value.RequestTimeout));
+        services.AddTransient<ITelegramBotApi, TelegramBotClient>();
         services.AddTransient<INotificationChannel, TelegramChannel>();
     }
 }

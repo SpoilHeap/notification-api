@@ -9,14 +9,18 @@ using Polly.Timeout;
 namespace NotificationApi.Infrastructure.Telegram;
 
 /// <summary>
-/// The Telegram Bot API (core.telegram.org/bots/api) over a typed <see cref="HttpClient"/>: one request per call to
+/// The Telegram Bot API (core.telegram.org/bots/api) over named <see cref="HttpClient"/>s (<see cref="RequestClient"/>,
+/// and <see cref="LongPollClient"/> with a longer timeout for <c>getUpdates</c>): one request per call to
 /// <c>{BaseUrl}bot&lt;token&gt;/&lt;method&gt;</c>. Telegram answers <c>{"ok": true, "result": …}</c>, or
 /// <c>{"ok": false, "error_code": 401, "description": "Unauthorized"}</c> with a matching HTTP status. The token is in
 /// every URL, so the client is registered without HttpClient logging, logs nothing itself, and removes the token from
 /// any text it returns (AC74).
 /// </summary>
-internal sealed class TelegramBotClient(HttpClient http) : ITelegramBotApi
+internal sealed class TelegramBotClient(IHttpClientFactory clients) : ITelegramBotApi
 {
+    public const string RequestClient = "telegram";
+    public const string LongPollClient = "telegram-updates";
+
     private const int MaxDescriptionLength = 200;
     private const string Redacted = "(redacted)";
 
@@ -29,7 +33,7 @@ internal sealed class TelegramBotClient(HttpClient http) : ITelegramBotApi
 
     public async Task<Result<TelegramBot>> GetMeAsync(string botToken, CancellationToken cancellationToken)
     {
-        var answer = await CallAsync<BotUser>(botToken, "getMe", body: null, cancellationToken);
+        var answer = await CallAsync<BotUser>(RequestClient, botToken, "getMe", body: null, cancellationToken);
         if (answer.IsFailure)
         {
             return answer.Error;
@@ -48,15 +52,36 @@ internal sealed class TelegramBotClient(HttpClient http) : ITelegramBotApi
             message.Text,
             message.Html ? "HTML" : null,
             new LinkPreviewOptions(IsDisabled: true));
-        var answer = await CallAsync<SentMessage>(botToken, "sendMessage", body, cancellationToken);
+        var answer = await CallAsync<SentMessage>(RequestClient, botToken, "sendMessage", body, cancellationToken);
         return answer.IsSuccess ? answer.Value?.MessageId : answer.Error;
     }
 
+    public async Task<Result<IReadOnlyList<TelegramUpdate>>> GetUpdatesAsync(string botToken, long? offset, CancellationToken cancellationToken)
+    {
+        var body = new GetUpdatesRequest(offset, (int)TelegramPolling.LongPollTimeout.TotalSeconds, ["message"]);
+        var answer = await CallAsync<List<Update>>(LongPollClient, botToken, "getUpdates", body, cancellationToken);
+        if (answer.IsFailure)
+        {
+            return answer.Error;
+        }
+
+        if (answer.Value is not { } updates || updates.Any(u => u.UpdateId is null))
+        {
+            return TelegramApiErrors.InvalidAnswer(200, "no list of updates");
+        }
+
+        return updates.Select(u => new TelegramUpdate(
+                u.UpdateId!.Value,
+                u.Message is { Chat: { Id: { } chatId, Type: { } chatType } } message ? new TelegramIncomingMessage(chatId, chatType, message.Text) : null))
+            .ToList();
+    }
+
     /// <returns>The <c>result</c> of an <c>"ok": true</c> answer (null when there is none), or the error.</returns>
-    private async Task<Result<T?>> CallAsync<T>(string botToken, string method, object? body, CancellationToken cancellationToken)
+    private async Task<Result<T?>> CallAsync<T>(string client, string botToken, string method, object? body, CancellationToken cancellationToken)
         where T : class
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(botToken);
+        using var http = clients.CreateClient(client);
 
         // "./" keeps the token's colon from reading as a URI scheme.
         using var request = new HttpRequestMessage(body is null ? HttpMethod.Get : HttpMethod.Post, new Uri($"./bot{botToken}/{method}", UriKind.Relative));
@@ -142,4 +167,12 @@ internal sealed class TelegramBotClient(HttpClient http) : ITelegramBotApi
     private sealed record SendMessageRequest(long ChatId, string Text, string? ParseMode, LinkPreviewOptions LinkPreviewOptions);
 
     private sealed record LinkPreviewOptions(bool IsDisabled);
+
+    private sealed record GetUpdatesRequest(long? Offset, int Timeout, IReadOnlyList<string> AllowedUpdates);
+
+    private sealed record Update(long? UpdateId, Message? Message);
+
+    private sealed record Message(Chat? Chat, string? Text);
+
+    private sealed record Chat(long? Id, string? Type);
 }

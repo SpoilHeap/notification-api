@@ -72,6 +72,37 @@ public sealed class SecretLoggingTests
     }
 
     [Fact]
+    public async Task AC74_Logs_never_contain_the_bot_token_or_link_tokens_while_polling_and_linking()
+    {
+        using var telegram = new FakeTelegram();
+        var factory = new NotificationApiFactory();
+        telegram.UseIn(factory);
+        factory.Settings["Logging:LogLevel:Default"] = "Trace";
+        factory.Settings["Logging:LogLevel:Microsoft.AspNetCore"] = "Trace";
+        await using var app = await DeliveryApp.StartAsync(channels: false, factory: factory);
+        using var ui = Components.UiClient.For(app.Factory);
+        await ui.SubmitAsync("/settings", "save-telegram", ("Telegram.BotToken", FakeTelegram.Token));
+        await ui.CreateContactAsync("alice", "Alice");
+
+        // getUpdates long polls, a /start that links, a reused token, then a 409 from getUpdates.
+        var link = await TelegramLinkPage.CreateAsync(ui, "alice");
+        telegram.SendMessageToBot(734118652, $"/start {link.Token}");
+        telegram.SendMessageToBot(734118652, $"/start {link.Token}");
+        await TestRequests.WaitUntilAsync(() => telegram.Sends.Count == 2, "both answered");
+        (await ui.GetAsync("/" + link.StatusPath)).ShouldContain("linked");
+        telegram.RejectUpdates(409, "Conflict: terminated by other getUpdates request; make sure that only one bot instance is running");
+        await TestRequests.WaitUntilAsync(() => app.Factory.Logs.Entries.Any(e => e.StartsWith("Warning", StringComparison.Ordinal) && e.Contains("409 Conflict", StringComparison.Ordinal)), "the 409 is logged");
+
+        var entries = app.Factory.Logs.Entries;
+        entries.ShouldContain(e => e.StartsWith("Trace", StringComparison.Ordinal), "Trace logging is on");
+        entries.ShouldContain(e => e.Contains("Linked Telegram for contact:alice", StringComparison.Ordinal));
+        entries.ShouldNotContain(e => e.Contains(FakeTelegram.Secret, StringComparison.Ordinal));
+        entries.ShouldNotContain(e => e.Contains("/bot", StringComparison.Ordinal));
+        entries.ShouldNotContain(e => e.Contains(link.Token, StringComparison.Ordinal));
+        entries.ShouldNotContain(e => e.Contains("734118652", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task AC74_Logs_never_contain_the_webhook_secret_the_webhook_path_or_event_bodies()
     {
         using var ha = WireMockServer.Start();

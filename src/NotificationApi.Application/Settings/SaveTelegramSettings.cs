@@ -13,7 +13,7 @@ namespace NotificationApi.Application.Settings;
 /// different bot than the stored one (another <c>getMe</c> id) is only saved once the admin confirms the warning,
 /// because contacts linked to the old bot must link again. The token is encrypted before it is stored and is never
 /// logged, audited or shown again (only masked). The change is audited (AC82). The channel reads the token at send
-/// time, so a change applies without a restart.
+/// time, and <see cref="TelegramBotChanges"/> restarts the update poller, so a change applies without a restart.
 /// </summary>
 public sealed partial class SaveTelegramSettings(
     ISettingsRepository settings,
@@ -21,6 +21,7 @@ public sealed partial class SaveTelegramSettings(
     ITelegramBotApi telegram,
     IUnitOfWork unitOfWork,
     AuditTrail audit,
+    TelegramBotChanges changes,
     TimeProvider time,
     ILogger<SaveTelegramSettings> logger)
 {
@@ -67,6 +68,7 @@ public sealed partial class SaveTelegramSettings(
             : $"Telegram: bot token {(wasConfigured ? "replaced" : "set")} (@{bot.Value.Username})";
         audit.Record(actor, wasConfigured ? AuditAction.Update : AuditAction.Create, AuditEntityType.Settings, EntityKey, summary);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        changes.Notify();
         LogSaved(logger, actor.HaUserId, bot.Value.Username);
         return SaveTelegramOutcome.Done(TelegramSettingsView.From(row));
     }

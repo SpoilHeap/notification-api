@@ -1,0 +1,49 @@
+@using System.Globalization
+@using System.Text
+@using QRCoder
+
+@* A QR code as inline SVG, rendered on the server (spec §6 "Linking": no CDN, no client-side library). *@
+<svg xmlns="http://www.w3.org/2000/svg" class="qr" viewBox="0 0 @_size @_size" role="img" aria-label="@Label" shape-rendering="crispEdges" data-testid="@TestId">
+  <rect width="@_size" height="@_size" fill="#fff" />
+  <path d="@_path" fill="#000" />
+</svg>
+
+@code {
+  private int _size;
+  private string _path = string.Empty;
+
+  [Parameter, EditorRequired] public string Text { get; set; } = string.Empty;
+
+  [Parameter] public string Label { get; set; } = "QR code";
+
+  [Parameter] public string? TestId { get; set; }
+
+  protected override void OnParametersSet()
+  {
+    using var data = QRCodeGenerator.GenerateQrCode(Text, QRCodeGenerator.ECCLevel.M);
+    var rows = data.ModuleMatrix; // includes the 4-module quiet zone
+    _size = rows.Count;
+    var path = new StringBuilder();
+    for (var y = 0; y < rows.Count; y++)
+    {
+      var row = rows[y];
+      for (var x = 0; x < row.Length; x++)
+      {
+        if (!row[x])
+        {
+          continue;
+        }
+
+        var start = x;
+        while (x + 1 < row.Length && row[x + 1])
+        {
+          x++;
+        }
+
+        path.Append(CultureInfo.InvariantCulture, $"M{start} {y}h{x - start + 1}v1h-{x - start + 1}z");
+      }
+    }
+
+    _path = path.ToString();
+  }
+}

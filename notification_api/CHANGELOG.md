@@ -7,11 +7,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 - **Telegram bot token** on the Settings page, with instructions for creating a bot with @BotFather. The token is checked with Telegram before it's saved (a rejected token is refused with Telegram's answer), stored encrypted, shown masked with the bot's `@username`, and never logged. Saving a token for a different bot asks for confirmation first, because contacts linked to the old bot must link again. Saving and removing it are recorded in the audit log.
-- **Sending through Telegram:** Telegram deliveries are sent by the bot, with the title in bold, HTML escaped, link previews off, and messages longer than Telegram's 4096 characters cut with a trailing `…`. Telegram's message id is stored. Telegram errors (for example a bot the person blocked) are retried and then reported with Telegram's answer; with no token saved they fail with "Telegram is not configured". Linking contacts to Telegram comes next.
+- **Sending through Telegram:** Telegram deliveries are sent by the bot, with the title in bold, HTML escaped, link previews off, and messages longer than Telegram's 4096 characters cut with a trailing `…`. Telegram's message id is stored. Telegram errors (for example a bot the person blocked) are retried and then reported with Telegram's answer; with no token saved they fail with "Telegram is not configured".
 - `GET /api/v1/channels` reports Telegram as configured while a bot token is saved.
+- **Linking Telegram:** **Link Telegram** on a contact's page shows a one-time `t.me` link with a Copy button and a QR code. When the person opens it and presses **Start**, the bot confirms and the page switches to **Linked** within a few seconds. A link works once, for 24 hours, and only the newest one works; used or expired links get a polite answer. **Re-link Telegram** replaces the chat, and **Remove Telegram** unlinks it and takes it out of the routing. The page shows the linked date, never the chat id. Creating a link and linking are recorded in the audit log, without the link's token.
+- The add-on fetches the bot's messages by long polling while a bot token is saved, and restarts that within seconds when the token changes. Errors are retried with a growing pause (5 s up to 60 s) and logged once per run of failures; a `409 Conflict` (another program using the bot, or a webhook) is explained in the log.
 
 ### Changed
-- The database gets a new migration on start (the Telegram bot settings).
+- Telegram shows **Not linked** instead of "coming soon" on the contact page, and routing can use Telegram once the contact is linked.
+- The database gets new migrations on start (the Telegram bot settings, and Telegram link tokens).
 
 ## [0.7.0] - 2026-11-28
 

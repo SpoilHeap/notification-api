@@ -44,6 +44,7 @@ public sealed class DependencyInjectionTests
             .AddSingleton<INotificationRepository, InMemoryNotifications>()
             .AddSingleton<ISettingsRepository, InMemorySettings>()
             .AddSingleton<ITelegramBotApi, FakeTelegramBotApi>()
+            .AddSingleton<ITelegramLinkRepository, InMemoryTelegramLinks>()
             .Configure<DiscoveryOptions>(o => o.Host = "addon-host")
             .BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
         await using var scope = provider.CreateAsyncScope();
@@ -74,11 +75,13 @@ public sealed class DependencyInjectionTests
             typeof(GetSmsToSettings), typeof(SaveSmsToSettings), typeof(RemoveSmsToSettings), typeof(ReadSmsToCredentials),
             typeof(GetNotification), typeof(GetChannels),
             typeof(GetTelegramSettings), typeof(SaveTelegramSettings), typeof(RemoveTelegramSettings), typeof(ReadTelegramBotToken),
+            typeof(CreateTelegramLink), typeof(GetTelegramLinkStatus), typeof(HandleTelegramUpdate), typeof(PollTelegramUpdates),
         ];
         deliveryUseCases.ShouldAllBe(t => scope.ServiceProvider.GetService(t) != null);
         scope.ServiceProvider.GetServices<IChannelConfiguration>().Select(c => c.Channel).Order()
             .ShouldBe([Domain.Notifications.ChannelType.Telegram, Domain.Notifications.ChannelType.Sms]);
         provider.GetRequiredService<DeliveryWakeUp>().ShouldBeSameAs(provider.GetRequiredService<DeliveryWakeUp>());
+        provider.GetRequiredService<TelegramBotChanges>().ShouldBeSameAs(provider.GetRequiredService<TelegramBotChanges>());
         provider.GetRequiredService<IOptions<DeliveryOptions>>().Value.ToPolicy().ShouldBe(Domain.Notifications.RetryPolicy.Default);
         var status = await scope.ServiceProvider.GetRequiredService<PublishDiscovery>().HandleAsync(TestContext.Current.CancellationToken);
 

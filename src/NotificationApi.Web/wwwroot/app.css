@@ -404,6 +404,44 @@ a code {
   font-size: var(--font-size-m);
 }
 
+/* Elements the page's script shows or hides (the Telegram link panel). */
+[hidden] {
+  display: none !important;
+}
+
+/* ---------- Telegram link panel ---------- */
+
+.link-panel {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  margin-top: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-md);
+}
+
+.copy-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.copy-row input {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+.qr {
+  display: block;
+  width: 200px;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-sm);
+}
+
 /* ---------- Tables (ha-data-table) ---------- */
 
 .table-wrap {

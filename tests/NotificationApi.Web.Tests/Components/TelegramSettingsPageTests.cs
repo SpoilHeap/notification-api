@@ -44,7 +44,7 @@ public sealed class TelegramSettingsPageTests : IDisposable
         page.ShouldContain("data-testid=\"telegram-bot\">@home_alerts_bot</a>");
         page.ShouldContain("href=\"https://t.me/home_alerts_bot\"");
         page.ShouldNotContain(FakeTelegram.Secret);
-        _telegram.Paths.ShouldBe([$"/bot{FakeTelegram.Token}/getMe"]);
+        _telegram.PathsExceptPolling.ShouldBe([$"/bot{FakeTelegram.Token}/getMe"]);
 
         await using var scope = factory.Services.CreateAsyncScope();
         var stored = await scope.ServiceProvider.GetRequiredService<NotificationDbContext>().Database

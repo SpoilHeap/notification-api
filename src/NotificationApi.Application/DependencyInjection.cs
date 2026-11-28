@@ -12,6 +12,7 @@ using NotificationApi.Application.Instances;
 using NotificationApi.Application.Notifications;
 using NotificationApi.Application.Recipients;
 using NotificationApi.Application.Settings;
+using NotificationApi.Application.Telegram;
 using NotificationApi.Application.Webhooks;
 
 namespace NotificationApi.Application;
@@ -84,6 +85,13 @@ public static class DependencyInjection
         services.AddScoped<SaveTelegramSettings>();
         services.AddScoped<RemoveTelegramSettings>();
         services.AddScoped<ReadTelegramBotToken>();
+
+        // Telegram linking and the update poller (spec §6).
+        services.AddSingleton<TelegramBotChanges>();
+        services.AddScoped<CreateTelegramLink>();
+        services.AddScoped<GetTelegramLinkStatus>();
+        services.AddScoped<HandleTelegramUpdate>();
+        services.AddScoped<PollTelegramUpdates>();
 
         // GET /channels (AC42): one per channel, in no particular order (GetChannels sorts).
         services.AddScoped<IChannelConfiguration, TelegramChannelConfiguration>();

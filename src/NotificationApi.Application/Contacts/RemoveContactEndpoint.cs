@@ -25,13 +25,14 @@ public sealed class RemoveContactEndpoint(
         }
 
         var contact = found.Value;
-        var masked = contact.EndpointFor(channel)?.MaskedAddress;
+        // SMS names the masked number; a Telegram chat id is never shown (spec §6).
+        var shown = channel == ChannelType.Sms ? $" {contact.EndpointFor(channel)?.MaskedAddress}" : string.Empty;
         if (!contact.RemoveEndpoint(channel))
         {
             return false;
         }
 
-        audit.Record(actor, AuditAction.Delete, AuditEntityType.Endpoint, contact.Handle.ToString(), $"{ChannelNames.Of(channel)} endpoint {masked} removed (and from routing)");
+        audit.Record(actor, AuditAction.Delete, AuditEntityType.Endpoint, contact.Handle.ToString(), $"{ChannelNames.Of(channel)} endpoint{shown} removed (and from routing)");
         await unitOfWork.SaveChangesAsync(cancellationToken);
         RecipientLog.EndpointRemoved(logger, actor.HaUserId, channel, contact.Handle);
         return true;
