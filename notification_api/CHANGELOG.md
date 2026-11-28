@@ -3,7 +3,7 @@
 All notable changes to this add-on are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [0.7.0] - 2026-11-28
 
 ### Added
 - `GET /api/v1/notifications/{id}` returns a notification's priority, tag, source and creation time, and the current state of each delivery in the order of the `202` answer: status, attempts, the last error, and when it was last tried, is next due and finished. It never returns the message, title or addresses. An unknown id gets `404`.
