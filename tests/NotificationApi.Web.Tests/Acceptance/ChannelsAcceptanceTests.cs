@@ -34,6 +34,24 @@ public sealed class ChannelsAcceptanceTests
     }
 
     [Fact]
+    public async Task AC42_Telegram_is_configured_while_a_bot_token_is_saved()
+    {
+        using var telegram = new FakeTelegram();
+        var factory = new NotificationApiFactory();
+        telegram.UseIn(factory);
+        await using var app = await DeliveryApp.StartAsync(factory: factory);
+
+        var saved = await app.InScopeAsync(sp => sp.GetRequiredService<SaveTelegramSettings>()
+            .HandleAsync(Admin, new SaveTelegramSettingsCommand(FakeTelegram.Token), CancellationToken.None));
+        saved.IsSuccess.ShouldBeTrue();
+        (await ChannelsAsync(app)).ShouldBe(
+            """{"channels":[{"name":"telegram","status":"configured"},{"name":"sms","status":"not_configured"}]}""");
+
+        await app.InScopeAsync(sp => sp.GetRequiredService<RemoveTelegramSettings>().HandleAsync(Admin, CancellationToken.None));
+        (await ChannelsAsync(app)).ShouldContain("""{"name":"telegram","status":"not_configured"}""");
+    }
+
+    [Fact]
     public async Task AC42_The_api_token_is_required()
     {
         await using var app = await DeliveryApp.StartAsync();

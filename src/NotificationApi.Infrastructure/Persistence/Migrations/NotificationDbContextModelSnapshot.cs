@@ -313,6 +313,20 @@ namespace NotificationApi.Infrastructure.Persistence.Migrations
                         .HasMaxLength(15)
                         .HasColumnType("TEXT");
 
+                    b.Property<long?>("TelegramBotId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TelegramBotTokenHint")
+                        .HasMaxLength(8)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TelegramBotUsername")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TelegramProtectedBotToken")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("TEXT");
 

@@ -4,6 +4,9 @@
 @inject GetSmsToSettings GetSmsToSettings
 @inject SaveSmsToSettings SaveSmsToSettings
 @inject RemoveSmsToSettings RemoveSmsToSettings
+@inject GetTelegramSettings GetTelegramSettings
+@inject SaveTelegramSettings SaveTelegramSettings
+@inject RemoveTelegramSettings RemoveTelegramSettings
 
 <PageTitle>Settings · Notification API</PageTitle>
 
@@ -15,6 +18,74 @@
 {
   <p class="notice success" role="status" data-testid="flash">@SavedText(Saved)</p>
 }
+
+<section class="card">
+  <h2>Telegram</h2>
+  <p>
+    Telegram messages are sent by your own bot. In Telegram, open <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@@BotFather</a>,
+    send <code>/newbot</code>, choose a name and a username, and paste the token it gives you here.
+    The add-on checks the token with Telegram before saving it. It is stored encrypted and is never shown again.
+  </p>
+  <dl class="details">
+    <dt>Status</dt>
+    @if (_telegram.Configured)
+    {
+      <dd><span class="badge success" data-testid="telegram-state">Configured</span></dd>
+      <dt>Bot</dt>
+      <dd><a href="https://t.me/@_telegram.BotUsername" target="_blank" rel="noopener noreferrer" data-testid="telegram-bot">@@@_telegram.BotUsername</a></dd>
+      <dt>Bot token</dt>
+      <dd><code data-testid="telegram-token">@_telegram.MaskedBotToken</code></dd>
+    }
+    else
+    {
+      <dd><span class="badge warning" data-testid="telegram-state">Not configured</span> <span class="hint">Telegram deliveries fail until a bot token is saved.</span></dd>
+    }
+  </dl>
+
+  @if (_telegramChange is not null || PendingTelegram is { PendingToken: not null })
+  {
+    var change = _telegramChange;
+    <div class="notice warning" role="alert" data-testid="telegram-change">
+      @if (change is not null)
+      {
+        <p>
+          This token is for <strong>@@@change.NewUsername</strong>, not <strong>@@@change.PreviousUsername</strong>.
+          Contacts linked to @@@change.PreviousUsername will have to link again: a bot can only message people who pressed
+          <strong>Start</strong> on it. Their Telegram endpoints and routing are kept, but deliveries to them fail until they do.
+        </p>
+      }
+      <form method="post" @formname="confirm-telegram" @onsubmit="ConfirmTelegramAsync" class="inline-form">
+        <AntiforgeryToken />
+        <input type="hidden" name="PendingTelegram.PendingToken" value="@(change?.PendingToken ?? PendingTelegram?.PendingToken)" />
+        <input type="hidden" name="PendingTelegram.BotId" value="@(change?.NewBotId ?? PendingTelegram?.BotId)" />
+        <button type="submit">Switch to @@@(change?.NewUsername ?? "the new bot")</button>
+        <a href="settings">Cancel</a>
+      </form>
+    </div>
+  }
+
+  <form method="post" @formname="save-telegram" @onsubmit="SaveTelegramAsync" class="stack">
+    <AntiforgeryToken />
+    <div class="field">
+      <label for="telegram-bot-token">@(_telegram.Configured ? "Replace the bot token" : "Bot token")</label>
+      @* The token is never rendered back into the page, not even after a validation error. *@
+      <input id="telegram-bot-token" name="Telegram.BotToken" type="password" autocomplete="new-password" spellcheck="false"
+             aria-describedby="telegram-bot-token-hint error-@TelegramFields.BotToken" aria-invalid="@FieldError.Invalid(_telegramErrors, TelegramFields.BotToken)" />
+      <p class="hint" id="telegram-bot-token-hint">Like <code>123456789:AAH…</code>. Required.</p>
+      <FieldError Errors="_telegramErrors" Field="@TelegramFields.BotToken" />
+    </div>
+    <div class="form-actions"><button type="submit">Save Telegram bot token</button></div>
+  </form>
+
+  @if (_telegram.Configured)
+  {
+    <form method="post" @formname="remove-telegram" @onsubmit="RemoveTelegramAsync" class="inline-form">
+      <AntiforgeryToken />
+      <button type="submit" class="secondary">Remove Telegram bot token</button>
+      <span class="hint">Linked contacts stay linked, but Telegram deliveries fail until a token is saved again.</span>
+    </form>
+  }
+</section>
 
 <section class="card">
   <h2>SMS.to</h2>
@@ -72,6 +143,9 @@
 @code {
   private SmsToSettingsView _smsTo = default!;
   private IReadOnlyDictionary<string, string[]>? _errors;
+  private TelegramSettingsView _telegram = default!;
+  private IReadOnlyDictionary<string, string[]>? _telegramErrors;
+  private TelegramBotChange? _telegramChange;
 
   [CascadingParameter] public HttpContext HttpContext { get; set; } = default!;
 
@@ -79,8 +153,13 @@
 
   [SupplyParameterFromForm(FormName = "save-smsto")] private SmsToForm? SmsTo { get; set; }
 
+  [SupplyParameterFromForm(FormName = "save-telegram")] private TelegramForm? Telegram { get; set; }
+
+  [SupplyParameterFromForm(FormName = "confirm-telegram")] private PendingTelegramForm? PendingTelegram { get; set; }
+
   protected override async Task OnInitializedAsync()
   {
+    _telegram = await GetTelegramSettings.HandleAsync(HttpContext.RequestAborted);
     _smsTo = await GetSmsToSettings.HandleAsync(HttpContext.RequestAborted);
     SmsTo ??= new() { SenderId = _smsTo.SenderId };
   }
@@ -104,8 +183,42 @@
     PostRedirectGet.SeeOther(HttpContext, "settings?saved=smsto-removed");
   }
 
+  private async Task SaveTelegramAsync() =>
+    Show(await SaveTelegramSettings.HandleAsync(
+      HttpContext.User.ToAuditActor(), new SaveTelegramSettingsCommand(Telegram?.BotToken), HttpContext.RequestAborted));
+
+  private async Task ConfirmTelegramAsync() =>
+    Show(await SaveTelegramSettings.ConfirmAsync(
+      HttpContext.User.ToAuditActor(), new ConfirmTelegramBotCommand(PendingTelegram?.PendingToken, PendingTelegram?.BotId ?? 0), HttpContext.RequestAborted));
+
+  private void Show(Result<SaveTelegramOutcome> result)
+  {
+    if (result.IsFailure)
+    {
+      _telegramErrors = result.Error.FieldErrors;
+      PendingTelegram = null;
+      return;
+    }
+
+    if (result.Value.NeedsConfirmation is { } change)
+    {
+      _telegramChange = change;
+      return;
+    }
+
+    PostRedirectGet.SeeOther(HttpContext, "settings?saved=telegram");
+  }
+
+  private async Task RemoveTelegramAsync()
+  {
+    await RemoveTelegramSettings.HandleAsync(HttpContext.User.ToAuditActor(), HttpContext.RequestAborted);
+    PostRedirectGet.SeeOther(HttpContext, "settings?saved=telegram-removed");
+  }
+
   private static string SavedText(string saved) => saved switch
   {
+    "telegram" => "Telegram bot token saved.",
+    "telegram-removed" => "Telegram bot token removed.",
     "smsto" => "SMS.to settings saved.",
     "smsto-removed" => "SMS.to settings removed.",
     _ => "Saved.",
@@ -118,5 +231,21 @@
     public string? SenderId { get; set; }
 
     public override string ToString() => $"SmsToForm {{ ApiKey = (redacted), SenderId = {SenderId} }}";
+  }
+
+  public sealed class TelegramForm
+  {
+    public string? BotToken { get; set; }
+
+    public override string ToString() => "TelegramForm { BotToken = (redacted) }";
+  }
+
+  public sealed class PendingTelegramForm
+  {
+    public string? PendingToken { get; set; }
+
+    public long BotId { get; set; }
+
+    public override string ToString() => $"PendingTelegramForm {{ PendingToken = (redacted), BotId = {BotId} }}";
   }
 }

@@ -80,7 +80,13 @@ public static class DependencyInjection
         services.AddScoped<RemoveSmsToSettings>();
         services.AddScoped<ReadSmsToCredentials>();
 
-        // GET /channels (AC42). Telegram adds its own IChannelConfiguration when it ships.
+        services.AddScoped<GetTelegramSettings>();
+        services.AddScoped<SaveTelegramSettings>();
+        services.AddScoped<RemoveTelegramSettings>();
+        services.AddScoped<ReadTelegramBotToken>();
+
+        // GET /channels (AC42): one per channel, in no particular order (GetChannels sorts).
+        services.AddScoped<IChannelConfiguration, TelegramChannelConfiguration>();
         services.AddScoped<IChannelConfiguration, SmsToChannelConfiguration>();
         services.AddScoped<GetChannels>();
         return services;

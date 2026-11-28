@@ -3,6 +3,16 @@
 All notable changes to this add-on are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Telegram bot token** on the Settings page, with instructions for creating a bot with @BotFather. The token is checked with Telegram before it's saved (a rejected token is refused with Telegram's answer), stored encrypted, shown masked with the bot's `@username`, and never logged. Saving a token for a different bot asks for confirmation first, because contacts linked to the old bot must link again. Saving and removing it are recorded in the audit log.
+- **Sending through Telegram:** Telegram deliveries are sent by the bot, with the title in bold, HTML escaped, link previews off, and messages longer than Telegram's 4096 characters cut with a trailing `…`. Telegram's message id is stored. Telegram errors (for example a bot the person blocked) are retried and then reported with Telegram's answer; with no token saved they fail with "Telegram is not configured". Linking contacts to Telegram comes next.
+- `GET /api/v1/channels` reports Telegram as configured while a bot token is saved.
+
+### Changed
+- The database gets a new migration on start (the Telegram bot settings).
+
 ## [0.7.0] - 2026-11-28
 
 ### Added

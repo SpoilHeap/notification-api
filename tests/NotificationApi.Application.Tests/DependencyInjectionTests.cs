@@ -14,6 +14,7 @@ using NotificationApi.Application.Instances;
 using NotificationApi.Application.Notifications;
 using NotificationApi.Application.Recipients;
 using NotificationApi.Application.Settings;
+using NotificationApi.Application.Telegram;
 using NotificationApi.Application.Tests.Fakes;
 using NotificationApi.Application.Webhooks;
 
@@ -42,6 +43,7 @@ public sealed class DependencyInjectionTests
             .AddSingleton<IAuditLogRepository, InMemoryAuditLog>()
             .AddSingleton<INotificationRepository, InMemoryNotifications>()
             .AddSingleton<ISettingsRepository, InMemorySettings>()
+            .AddSingleton<ITelegramBotApi, FakeTelegramBotApi>()
             .Configure<DiscoveryOptions>(o => o.Host = "addon-host")
             .BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
         await using var scope = provider.CreateAsyncScope();
@@ -71,8 +73,11 @@ public sealed class DependencyInjectionTests
             typeof(SendNotification), typeof(ProcessDueDeliveries), typeof(AttemptDelivery), typeof(RecoverInterruptedDeliveries),
             typeof(GetSmsToSettings), typeof(SaveSmsToSettings), typeof(RemoveSmsToSettings), typeof(ReadSmsToCredentials),
             typeof(GetNotification), typeof(GetChannels),
+            typeof(GetTelegramSettings), typeof(SaveTelegramSettings), typeof(RemoveTelegramSettings), typeof(ReadTelegramBotToken),
         ];
         deliveryUseCases.ShouldAllBe(t => scope.ServiceProvider.GetService(t) != null);
+        scope.ServiceProvider.GetServices<IChannelConfiguration>().Select(c => c.Channel).Order()
+            .ShouldBe([Domain.Notifications.ChannelType.Telegram, Domain.Notifications.ChannelType.Sms]);
         provider.GetRequiredService<DeliveryWakeUp>().ShouldBeSameAs(provider.GetRequiredService<DeliveryWakeUp>());
         provider.GetRequiredService<IOptions<DeliveryOptions>>().Value.ToPolicy().ShouldBe(Domain.Notifications.RetryPolicy.Default);
         var status = await scope.ServiceProvider.GetRequiredService<PublishDiscovery>().HandleAsync(TestContext.Current.CancellationToken);

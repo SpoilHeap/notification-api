@@ -13,7 +13,7 @@ public sealed class GetChannelsTests
 
     private readonly InMemorySettings _settings = new();
 
-    private GetChannels Get => new([new SmsToChannelConfiguration(_settings)]);
+    private GetChannels Get => new([new SmsToChannelConfiguration(_settings), new TelegramChannelConfiguration(_settings)]);
 
     [Fact]
     public async Task AC42_With_nothing_saved_both_channels_are_not_configured_telegram_first()
@@ -44,6 +44,31 @@ public sealed class GetChannelsTests
         _settings.Add(row);
 
         (await Get.HandleAsync(CancellationToken.None))[1].ShouldBe(new ChannelStatusView("sms", "not_configured"));
+    }
+
+    [Fact]
+    public async Task AC42_Telegram_is_configured_while_a_bot_token_is_saved()
+    {
+        var row = AppSettings.CreateDefault(Now);
+        row.SetTelegram("protected:token", "abcd", 123456789, "home_alerts_bot", Now);
+        _settings.Add(row);
+
+        (await Get.HandleAsync(CancellationToken.None)).ShouldBe([new ChannelStatusView("telegram", "configured"), new ChannelStatusView("sms", "not_configured")]);
+
+        row.ClearTelegram(Now);
+        (await Get.HandleAsync(CancellationToken.None))[0].ShouldBe(new ChannelStatusView("telegram", "not_configured"));
+    }
+
+    [Fact]
+    public async Task A_channel_with_no_configuration_check_is_not_configured()
+    {
+        var row = AppSettings.CreateDefault(Now);
+        row.SetTelegram("protected:token", "abcd", 123456789, "home_alerts_bot", Now);
+        _settings.Add(row);
+
+        var channels = await new GetChannels([new SmsToChannelConfiguration(_settings)]).HandleAsync(CancellationToken.None);
+
+        channels[0].ShouldBe(new ChannelStatusView("telegram", "not_configured"));
     }
 
     [Fact]
