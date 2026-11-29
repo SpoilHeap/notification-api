@@ -34,7 +34,7 @@ person, `group:family` for a group. You set these up in the add-on's web UI.
    Only channels the contact has set up can be ticked, and a priority with nothing ticked sends nothing
    to that contact. Removing the SMS number also removes SMS from the routing.
 
-Telegram shows **Not linked — coming soon**: linking a Telegram chat comes in a later version.
+To reach the contact on Telegram, link their Telegram chat: see [Link a contact's Telegram](#link-a-contacts-telegram).
 
 ### Add a group
 
@@ -57,6 +57,65 @@ Creating, renaming or deleting a contact or group updates the integration's enti
 **Audit log** lists every change made in the web UI, newest first, with the Home Assistant user who
 made it. Phone numbers are masked there too.
 
+## Telegram
+
+Telegram messages come from **your own bot**, which you create in Telegram in a minute:
+
+1. In Telegram, open [@BotFather](https://t.me/BotFather) and send `/newbot`.
+2. Choose a **name** (what people see, e.g. *Home alerts*) and a **username** ending in `bot`
+   (e.g. `smith_home_alerts_bot`).
+3. BotFather answers with a **token** like `123456789:AAH…`. Treat it like a password: anyone with it
+   can send messages as your bot.
+4. Open the add-on's **Settings** page, paste the token under **Telegram** and click
+   **Save Telegram bot token**.
+
+The add-on checks the token with Telegram before saving it. A token Telegram rejects is refused with
+Telegram's answer (for example `Telegram answered HTTP 401: Unauthorized`) and nothing is saved. Once
+saved, the page shows the bot as `@<username>` and the token masked; it's stored encrypted, never shown
+again and never written to the log. Messages are sent with the title in bold, link previews off, and
+cut to Telegram's limit of 4096 characters (ending with `…`) when they're longer.
+
+**Changing the bot.** Pasting a token for a *different* bot shows a warning first, because a bot can
+only message people who pressed **Start** on it: contacts linked to the old bot have to link again.
+Their Telegram details and routing are kept, and links not used yet stop working (they're for the old
+bot). Confirm within 15 minutes, or paste the token again. A new token for the *same* bot (after
+`/revoke` in BotFather) is saved without a warning.
+
+**Remove Telegram bot token** stops Telegram sending: Telegram deliveries then fail with "Telegram is
+not configured" until a token is saved again. Linked contacts stay linked.
+
+### Link a contact's Telegram
+
+A contact's Telegram chat can only be added by the person themselves, through a one-time link (nobody
+types a chat id):
+
+1. Save the bot token first (above). Until then **Link Telegram** on the contact's page is greyed out.
+2. On the contact's page, click **Link Telegram**. The page shows a link like
+   `https://t.me/<your bot>?start=…`, a **Copy** button and a QR code.
+3. Send the link to the person, or let them scan the QR code with their phone. They open it in
+   Telegram and press **Start**.
+4. Within a few seconds the bot answers *"You're linked as <name>. Notifications from Home Assistant
+   will arrive here."* and the page shows **Linked**. Reload it to tick Telegram in the routing.
+
+A link works **once**, for **24 hours**, and only the newest link of a contact works: clicking
+**Link Telegram** again replaces the previous one. A used or expired link gets the answer *"This link
+has expired or was already used. Ask for a new one."* and changes nothing. The page shows when the
+contact was linked, never their chat id.
+
+**Re-link Telegram** makes a new link for an already linked contact, for example when they get a new
+phone number or account: their new chat replaces the old one and the routing is kept. **Remove
+Telegram** unlinks them, takes Telegram out of their routing and cancels any link of theirs not used
+yet; the bot doesn't tell them.
+
+The bot only answers private chats. Anything else people send it gets *"This bot sends notifications
+from Home Assistant. To receive them, open the link you were given."*, and messages in groups are
+ignored.
+
+The add-on fetches the bot's messages itself (long polling), so nothing needs to be reachable from the
+internet. Only one program can do that per bot: if the log shows *409 Conflict*, another program is
+using the same bot token, or a webhook is set for the bot. Stop the other program (or delete the
+webhook) and linking works again by itself; the add-on never removes a webhook.
+
 ## SMS (SMS.to)
 
 SMS messages are sent through [SMS.to](https://sms.to). In your SMS.to account, create an API key, then
@@ -78,11 +137,13 @@ The add-on answers at once and sends in the background. A failed send is tried a
 `notification_api_delivery_failed` with the error. Successful sends fire
 `notification_api_delivery_sent`. Messages waiting to be sent or retried survive a restart of the
 add-on. A message that was being sent at the very moment the add-on crashed is reported as failed
-rather than sent again, so nobody gets it twice. Telegram deliveries fail until Telegram linking arrives.
+rather than sent again, so nobody gets it twice. A Telegram error such as a bot the person blocked is
+retried like any other failure and then reported with Telegram's answer.
 
 The add-on's API also reports each notification's deliveries by its id (status, attempts and the last
 error, never the message or addresses), and whether SMS and Telegram are configured. SMS counts as
-configured once an API key is saved, whether or not the key works.
+configured once an API key is saved, whether or not the key works, and Telegram once a bot token is
+saved.
 
 ## Home Assistant integration
 

@@ -5,8 +5,7 @@ namespace NotificationApi.Application.Channels;
 
 /// <summary>
 /// <c>GET /channels</c> (spec §4.2, AC42): every channel, in <see cref="ChannelType"/> order (telegram, then sms),
-/// with whether it is configured. Telegram has no <see cref="IChannelConfiguration"/> yet, so it is always
-/// <c>not_configured</c> until it ships.
+/// with whether it is configured. A channel with no <see cref="IChannelConfiguration"/> is <c>not_configured</c>.
 /// </summary>
 public sealed class GetChannels(IEnumerable<IChannelConfiguration> configurations)
 {

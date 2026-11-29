@@ -142,7 +142,8 @@ public sealed class ContactTelegramTests
         var alice = Contact.Create(Handle.Contact("alice"), DisplayName.Create("Alice"), Now);
 
         alice.LinkTelegram("1001", Now).ShouldBeTrue();
-        alice.LinkTelegram("1001", Now).ShouldBeFalse();
+        alice.LinkTelegram("1001", Now.AddHours(1)).ShouldBeFalse("same chat");
+        alice.EndpointFor(ChannelType.Telegram)!.VerifiedAt.ShouldBe(Now.AddHours(1), "re-linking the same chat verifies it again");
         alice.LinkTelegram("-100200", Now.AddDays(1)).ShouldBeTrue();
 
         var endpoint = alice.EndpointFor(ChannelType.Telegram).ShouldNotBeNull();
@@ -150,5 +151,19 @@ public sealed class ContactTelegramTests
         endpoint.VerifiedAt.ShouldBe(Now.AddDays(1));
         endpoint.MaskedAddress.ShouldBe("linked");
         Should.Throw<ArgumentException>(() => alice.LinkTelegram("@alice", Now));
+        alice.Endpoints.Count.ShouldBe(1, "one endpoint per channel");
+    }
+
+    [Fact]
+    public void Removing_telegram_also_removes_it_from_routing()
+    {
+        var alice = Contact.Create(Handle.Contact("alice"), DisplayName.Create("Alice"), Now);
+        alice.LinkTelegram("1001", Now);
+        alice.SetRouting(Priority.High, [ChannelType.Telegram]);
+
+        alice.RemoveEndpoint(ChannelType.Telegram).ShouldBeTrue();
+
+        alice.Routing.ShouldBe(ContactRouting.Empty);
+        Should.Throw<InvalidOperationException>(() => alice.SetRouting(Priority.High, [ChannelType.Telegram]));
     }
 }

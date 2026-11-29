@@ -17,6 +17,9 @@ internal sealed class InMemoryRecipients : IContactRepository, IGroupRepository
     public Task<Contact?> FindByHandleAsync(Handle handle, CancellationToken cancellationToken) =>
         Task.FromResult(Contacts.SingleOrDefault(c => c.Handle == handle));
 
+    public Task<Contact?> FindByIdAsync(ContactId id, CancellationToken cancellationToken) =>
+        Task.FromResult(Contacts.SingleOrDefault(c => c.Id == id));
+
     public Task<bool> ExistsAsync(Handle handle, CancellationToken cancellationToken) =>
         Task.FromResult(handle.Type == HandleType.Contact ? Contacts.Any(c => c.Handle == handle) : Groups.Any(g => g.Handle == handle));
 
@@ -73,6 +76,25 @@ internal sealed class Journal : IUnitOfWork, IPendingHaEvents
 
         Steps.Add("save");
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Makes the next <see cref="TrySaveChangesAsync"/> report a conflict (a row changed or deleted meanwhile): nothing
+    /// is saved. (The real unit of work also forgets the pending changes; the in-memory stores can't.)
+    /// </summary>
+    public bool ConflictNextTrySave { get; set; }
+
+    public async Task<bool> TrySaveChangesAsync(CancellationToken cancellationToken)
+    {
+        if (ConflictNextTrySave)
+        {
+            ConflictNextTrySave = false;
+            Steps.Add("conflict");
+            return false;
+        }
+
+        await SaveChangesAsync(cancellationToken);
+        return true;
     }
 
     public void Enqueue(HaEvent haEvent)

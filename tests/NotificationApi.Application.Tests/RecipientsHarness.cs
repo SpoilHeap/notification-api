@@ -25,6 +25,8 @@ internal sealed class RecipientsHarness
 
     public Journal Journal { get; } = new();
 
+    public InMemoryTelegramLinks Links { get; } = new();
+
     public List<string> Logs => _logs.SelectMany(l => l()).ToList();
 
     private readonly List<Func<IEnumerable<string>>> _logs = [];
@@ -43,7 +45,7 @@ internal sealed class RecipientsHarness
 
     public SetContactSmsNumber SetSms => new(Store, Journal, Trail, Time, Logger<SetContactSmsNumber>());
 
-    public RemoveContactEndpoint RemoveEndpoint => new(Store, Journal, Trail, Logger<RemoveContactEndpoint>());
+    public RemoveContactEndpoint RemoveEndpoint => new(Store, Links, Journal, Trail, Logger<RemoveContactEndpoint>());
 
     public SetContactRouting SetRouting => new(Store, Journal, Trail, Logger<SetContactRouting>());
 

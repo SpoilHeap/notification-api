@@ -17,11 +17,13 @@ using NotificationApi.Application.Instances;
 using NotificationApi.Application.Notifications;
 using NotificationApi.Application.Recipients;
 using NotificationApi.Application.Settings;
+using NotificationApi.Application.Telegram;
 using NotificationApi.Infrastructure.Channels;
 using NotificationApi.Infrastructure.Events;
 using NotificationApi.Infrastructure.Persistence;
 using NotificationApi.Infrastructure.Security;
 using NotificationApi.Infrastructure.Supervisor;
+using NotificationApi.Infrastructure.Telegram;
 using NotificationApi.Infrastructure.Webhooks;
 using Polly;
 
@@ -64,6 +66,7 @@ public static class DependencyInjection
         services.AddScoped<IAuditLogRepository, AuditLogRepository>();
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<ISettingsRepository, SettingsRepository>();
+        services.AddScoped<ITelegramLinkRepository, TelegramLinkRepository>();
     }
 
     /// <summary>Data Protection keys live in /data/keys, so encrypted secrets and antiforgery tokens survive restarts, updates and backup restores.</summary>
@@ -75,6 +78,7 @@ public static class DependencyInjection
                 keys.XmlRepository = new FileSystemXmlRepository(Directory.CreateDirectory(storage.Value.KeysPath), loggerFactory));
 
         services.AddSingleton<ISecretProtector, DataProtectionSecretProtector>();
+        services.AddSingleton<ITimeLimitedProtector, DataProtectionTimeLimitedProtector>();
     }
 
     private static void AddSupervisor(IServiceCollection services, IConfiguration configuration)
@@ -125,7 +129,7 @@ public static class DependencyInjection
     /// <summary>
     /// Delivery channels (spec §6). Each is a typed HttpClient with a timeout and no retry: retries belong to the
     /// delivery algorithm, so attempts aren't counted twice (engineering_standards.md §2.4). The default HttpClient
-    /// logging is removed; the channel logs masked numbers only. Telegram comes with the linking feature.
+    /// logging is removed: SMS.to logs masked numbers only, and every Telegram URL holds the bot token (AC74).
     /// </summary>
     private static void AddChannels(IServiceCollection services, IConfiguration configuration)
     {
@@ -145,5 +149,31 @@ public static class DependencyInjection
             .AddResilienceHandler("sms-to", (pipeline, context) =>
                 pipeline.AddTimeout(context.ServiceProvider.GetRequiredService<IOptions<SmsToOptions>>().Value.RequestTimeout));
         services.AddTransient<INotificationChannel>(sp => sp.GetRequiredService<SmsToChannel>());
+
+        services.AddOptions<TelegramOptions>()
+            .Bind(configuration.GetSection(TelegramOptions.SectionName))
+            .Validate(o => o.BaseUrl is { IsAbsoluteUri: true } url && (url.Scheme == Uri.UriSchemeHttp || url.Scheme == Uri.UriSchemeHttps),
+                "Telegram:BaseUrl must be an absolute http(s) URL.")
+            .Validate(o => o.RequestTimeout > TimeSpan.Zero, "Telegram:RequestTimeout must be positive.")
+            .ValidateOnStart();
+
+        static void TelegramBaseAddress(IServiceProvider sp, HttpClient client)
+        {
+            var baseUrl = sp.GetRequiredService<IOptions<TelegramOptions>>().Value.BaseUrl.ToString();
+            client.BaseAddress = new Uri(baseUrl.EndsWith('/') ? baseUrl : baseUrl + "/");
+        }
+
+        services.AddHttpClient(TelegramBotClient.RequestClient, TelegramBaseAddress)
+            .RemoveAllLoggers() // the default logging writes the request URL, which holds the bot token
+            .AddResilienceHandler("telegram", (pipeline, context) =>
+                pipeline.AddTimeout(context.ServiceProvider.GetRequiredService<IOptions<TelegramOptions>>().Value.RequestTimeout));
+
+        // getUpdates is a 25 s long poll, so it gets the long-poll timeout on top of the usual one.
+        services.AddHttpClient(TelegramBotClient.LongPollClient, TelegramBaseAddress)
+            .RemoveAllLoggers() // as above: the token is in the URL
+            .AddResilienceHandler("telegram-updates", (pipeline, context) =>
+                pipeline.AddTimeout(TelegramPolling.LongPollTimeout + context.ServiceProvider.GetRequiredService<IOptions<TelegramOptions>>().Value.RequestTimeout));
+        services.AddTransient<ITelegramBotApi, TelegramBotClient>();
+        services.AddTransient<INotificationChannel, TelegramChannel>();
     }
 }

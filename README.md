@@ -60,7 +60,9 @@ curl -H "Authorization: Bearer <token>" http://localhost:8080/api/v1/notificatio
 curl -H "Authorization: Bearer <token>" http://localhost:8080/api/v1/channels
 ```
 
-Deliveries are sent by a background worker; `GET /notifications/{id}` shows where each one is (queued, sending, sent, retrying or failed), and `GET /channels` whether each channel is configured. Locally there is no Telegram channel yet, and SMS goes to the real SMS.to only once an API key is saved on the **Settings** page; until then SMS deliveries fail with "SMS.to is not configured".
+Deliveries are sent by a background worker; `GET /notifications/{id}` shows where each one is (queued, sending, sent, retrying or failed), and `GET /channels` whether each channel is configured. Locally, Telegram and SMS go to the real Bot API and SMS.to only once a bot token or API key is saved on the **Settings** page; until then those deliveries fail with "Telegram is not configured" / "SMS.to is not configured". Point `Telegram:BaseUrl` or `SmsTo:BaseUrl` at a fake server to test without them.
+
+With a bot token saved, the app also long-polls the bot's `getUpdates` (that's how **Link Telegram** on a contact's page completes when someone presses Start). Telegram allows one poller per bot, so a local run and the add-on sharing a token take turns failing with `409 Conflict`: use a separate test bot locally.
 
 Without fake Ingress (any environment other than Development), the UI answers 403 unless the request comes from the Ingress proxy (`Ingress:TrustedProxyAddress`, default `172.30.32.2`). `/health` is always anonymous.
 

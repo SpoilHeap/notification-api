@@ -27,4 +27,10 @@ internal sealed class InMemoryApiClients : IApiClientRepository, IUnitOfWork
         Saves++;
         return Task.CompletedTask;
     }
+
+    public async Task<bool> TrySaveChangesAsync(CancellationToken cancellationToken)
+    {
+        await SaveChangesAsync(cancellationToken);
+        return true;
+    }
 }

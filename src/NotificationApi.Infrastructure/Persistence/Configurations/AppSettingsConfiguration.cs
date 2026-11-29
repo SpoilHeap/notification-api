@@ -14,7 +14,12 @@ internal sealed class AppSettingsConfiguration : IEntityTypeConfiguration<AppSet
         builder.Property(s => s.SmsToProtectedApiKey); // Data Protection ciphertext (ADR 0012)
         builder.Property(s => s.SmsToApiKeyHint).HasMaxLength(8);
         builder.Property(s => s.SmsToSenderId).HasMaxLength(AppSettings.MaxSmsToSenderIdLength);
+        builder.Property(s => s.TelegramProtectedBotToken); // Data Protection ciphertext (ADR 0012)
+        builder.Property(s => s.TelegramBotTokenHint).HasMaxLength(8);
+        builder.Property(s => s.TelegramBotId);
+        builder.Property(s => s.TelegramBotUsername).HasMaxLength(AppSettings.MaxTelegramUsernameLength);
         builder.Property(s => s.UpdatedAt).IsRequired();
         builder.Ignore(s => s.SmsToConfigured);
+        builder.Ignore(s => s.TelegramConfigured);
     }
 }

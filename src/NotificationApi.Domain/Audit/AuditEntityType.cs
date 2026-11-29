@@ -21,4 +21,7 @@ public enum AuditEntityType
 
     /// <summary>A provider setting on the Settings page. The entity key names the provider, e.g. <c>sms_to</c>.</summary>
     Settings,
+
+    /// <summary>A one-time Telegram link created for a contact (spec §6 "Linking"). The entity key is the contact's handle.</summary>
+    TelegramLink,
 }

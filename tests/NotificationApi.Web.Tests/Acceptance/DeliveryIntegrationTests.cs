@@ -12,7 +12,7 @@ using WireMock.Server;
 
 namespace NotificationApi.Web.Tests.Acceptance;
 
-/// <summary>Integration-level criteria (spec §12 "I"): AC13, AC22, AC23.</summary>
+/// <summary>Integration-level criteria (spec §12 "I"): AC13, AC22, AC23, and the real Telegram channel (spec §6, AC01, AC02, AC24).</summary>
 public sealed class DeliveryIntegrationTests
 {
     [Fact]
@@ -77,6 +77,101 @@ public sealed class DeliveryIntegrationTests
 
         var delivery = (await app.WaitForFinalAsync(accepted.NotificationId)).ShouldHaveSingleItem();
         (delivery.Status, delivery.LastError).ShouldBe((DeliveryStatus.Failed, "SMS.to is not configured"));
+    }
+
+    [Fact]
+    public async Task AC01_AC24_Telegram_gets_the_escaped_html_message_through_send_message_and_its_message_id_is_stored()
+    {
+        using var telegram = new FakeTelegram();
+        var factory = new NotificationApiFactory();
+        telegram.UseIn(factory);
+        await using var app = await DeliveryApp.StartAsync(channels: false, factory: factory);
+        await app.SeedFixturesAsync();
+        using (var ui = UiClient.For(app.Factory))
+        {
+            await ui.SubmitAsync("/settings", "save-telegram", ("Telegram.BotToken", FakeTelegram.Token));
+        }
+
+        var accepted = await app.NotifyAcceptedAsync(new { to = new[] { "contact:alice" }, title = "Door <b>& co", message = "<script>alert(1)</script>", priority = "normal" });
+
+        accepted.Routes.ShouldBe(["alice/contact:alice/telegram"]);
+        var delivery = (await app.WaitForFinalAsync(accepted.NotificationId)).ShouldHaveSingleItem();
+        (delivery.Status, delivery.Attempts, delivery.ProviderMessageId).ShouldBe((DeliveryStatus.Sent, 1, "4242"));
+        var send = telegram.Sends.ShouldHaveSingleItem();
+        send.GetRawText().ShouldBe("""{"chat_id":1001,"text":"<b>Door &lt;b&gt;&amp; co</b>\n&lt;script&gt;alert(1)&lt;/script&gt;","parse_mode":"HTML","link_preview_options":{"is_disabled":true}}""");
+        telegram.Paths.ShouldContain($"/bot{FakeTelegram.Token}/sendMessage");
+    }
+
+    [Fact]
+    public async Task AC02_High_priority_sends_through_the_real_telegram_channel_and_sms_to()
+    {
+        using var telegram = new FakeTelegram();
+        using var smsTo = WireMockServer.Start();
+        smsTo.Given(Request.Create().WithPath("/sms/send").UsingPost())
+            .RespondWith(Response.Create().WithStatusCode(200).WithHeader("Content-Type", "application/json").WithBody("""{"success":true,"message_id":"sms-1"}"""));
+        var factory = new NotificationApiFactory();
+        telegram.UseIn(factory);
+        factory.Settings["SmsTo:BaseUrl"] = smsTo.Url!;
+        await using var app = await DeliveryApp.StartAsync(channels: false, factory: factory);
+        await app.SeedFixturesAsync();
+        using (var ui = UiClient.For(app.Factory))
+        {
+            await ui.SubmitAsync("/settings", "save-telegram", ("Telegram.BotToken", FakeTelegram.Token));
+            await ui.SubmitAsync("/settings", "save-smsto", ("SmsTo.ApiKey", "live-key-abcdefghijkl"));
+        }
+
+        var accepted = await app.NotifyAcceptedAsync(new { to = new[] { "contact:alice" }, message = "Alarm", priority = "high" });
+
+        var deliveries = await app.WaitForFinalAsync(accepted.NotificationId);
+        deliveries.Select(d => (d.Channel, d.Status, d.ProviderMessageId)).ShouldBe([(ChannelType.Telegram, DeliveryStatus.Sent, "4242"), (ChannelType.Sms, DeliveryStatus.Sent, "sms-1")]);
+        telegram.Sends.ShouldHaveSingleItem().GetProperty("text").GetString().ShouldBe("Alarm");
+    }
+
+    [Fact]
+    public async Task A_long_telegram_message_arrives_cut_to_4096_characters()
+    {
+        using var telegram = new FakeTelegram();
+        var factory = new NotificationApiFactory();
+        telegram.UseIn(factory);
+        await using var app = await DeliveryApp.StartAsync(channels: false, factory: factory);
+        await app.SeedFixturesAsync();
+        using (var ui = UiClient.For(app.Factory))
+        {
+            await ui.SubmitAsync("/settings", "save-telegram", ("Telegram.BotToken", FakeTelegram.Token));
+        }
+
+        var accepted = await app.NotifyAcceptedAsync(new { to = new[] { "contact:bob" }, title = new string('T', 200), message = new string('&', 4000), priority = "normal" });
+
+        (await app.WaitForFinalAsync(accepted.NotificationId)).Single().Status.ShouldBe(DeliveryStatus.Sent);
+        var text = telegram.Sends.Single().GetProperty("text").GetString()!;
+        WebUtility.HtmlDecode(text.Replace("<b>", "", StringComparison.Ordinal).Replace("</b>", "", StringComparison.Ordinal)).Length.ShouldBe(4096);
+        text.ShouldEndWith("&amp;…");
+    }
+
+    [Fact]
+    public async Task A_telegram_error_is_retried_and_stored_and_no_token_means_not_configured()
+    {
+        using var telegram = new FakeTelegram();
+        telegram.RejectSends(403, "Forbidden: bot was blocked by the user");
+        var factory = DeliveryApp.FastRetries(maxRetries: 1);
+        telegram.UseIn(factory);
+        await using var app = await DeliveryApp.StartAsync(channels: false, factory: factory);
+        await app.SeedFixturesAsync();
+
+        var unconfigured = await app.NotifyAcceptedAsync(new { to = new[] { "contact:bob" }, message = "m", priority = "normal" });
+        var first = (await app.WaitForFinalAsync(unconfigured.NotificationId)).Single();
+        (first.Status, first.Attempts, first.LastError).ShouldBe((DeliveryStatus.Failed, 2, "Telegram is not configured"));
+        telegram.Sends.ShouldBeEmpty();
+
+        using (var ui = UiClient.For(app.Factory))
+        {
+            await ui.SubmitAsync("/settings", "save-telegram", ("Telegram.BotToken", FakeTelegram.Token));
+        }
+
+        var blocked = await app.NotifyAcceptedAsync(new { to = new[] { "contact:bob" }, message = "m", priority = "normal" });
+        var second = (await app.WaitForFinalAsync(blocked.NotificationId)).Single();
+        (second.Status, second.Attempts, second.LastError).ShouldBe((DeliveryStatus.Failed, 2, "Telegram answered HTTP 403: Forbidden: bot was blocked by the user"));
+        telegram.Sends.Count.ShouldBe(2);
     }
 
     [Fact]

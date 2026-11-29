@@ -5,6 +5,7 @@ using NotificationApi.Domain.Instances;
 using NotificationApi.Domain.Notifications;
 using NotificationApi.Domain.Recipients;
 using NotificationApi.Domain.Settings;
+using NotificationApi.Domain.Telegram;
 using NotificationApi.Infrastructure.Persistence.Configurations;
 
 namespace NotificationApi.Infrastructure.Persistence;
@@ -30,6 +31,8 @@ public sealed class NotificationDbContext(DbContextOptions<NotificationDbContext
     public DbSet<Delivery> Deliveries => Set<Delivery>();
 
     public DbSet<AppSettings> Settings => Set<AppSettings>();
+
+    public DbSet<TelegramLinkToken> TelegramLinkTokens => Set<TelegramLinkToken>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {

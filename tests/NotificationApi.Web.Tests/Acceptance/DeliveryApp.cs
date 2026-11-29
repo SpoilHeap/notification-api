@@ -54,10 +54,10 @@ internal sealed class DeliveryApp : IAsyncDisposable
     public WireMockServer? Ha { get; private set; }
 
     /// <param name="fakeTime">Run the app on a <see cref="FakeTimeProvider"/> (for retries and the 24 h idempotency window).</param>
-    /// <param name="channels">Register the recording channels (false leaves the real SMS.to channel).</param>
+    /// <param name="channels">Register the recording channels (false leaves the real Telegram and SMS.to channels).</param>
     /// <param name="worker">Run the delivery worker (false to leave deliveries queued, e.g. before a restart).</param>
     /// <param name="factory">A factory to use, e.g. one that shares a data path.</param>
-    /// <param name="telegram">Register the Telegram fake (false: no Telegram channel at all, as in production today).</param>
+    /// <param name="telegram">Register the Telegram fake (false: no Telegram channel at all, to test a channel with no implementation).</param>
     /// <param name="start">With <paramref name="fakeTime"/>, the fake clock's start (default: now).</param>
     public static async Task<DeliveryApp> StartAsync(
         bool fakeTime = false,

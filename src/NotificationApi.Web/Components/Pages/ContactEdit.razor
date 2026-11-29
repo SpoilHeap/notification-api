@@ -1,7 +1,10 @@
 @page "/contacts/{Name}"
 @using NotificationApi.Application.Common
 @using NotificationApi.Application.Contacts
+@using System.Globalization
 @using NotificationApi.Application.Recipients
+@using NotificationApi.Application.Settings
+@using NotificationApi.Application.Telegram
 @using NotificationApi.Domain.Notifications
 @inject NavigationManager Navigation
 @inject GetContact GetContact
@@ -9,6 +12,8 @@
 @inject SetContactSmsNumber SetContactSmsNumber
 @inject RemoveContactEndpoint RemoveContactEndpoint
 @inject SetContactRouting SetContactRouting
+@inject GetTelegramSettings GetTelegramSettings
+@inject CreateTelegramLink CreateTelegramLink
 
 <PageTitle>@(_contact?.Name ?? "Contact") · Notification API</PageTitle>
 
@@ -72,13 +77,61 @@
 
     <div class="subsection">
       <h3>Telegram</h3>
-      @if (Endpoint(ChannelType.Telegram) is not null)
+      @{ var telegram = Endpoint(ChannelType.Telegram); }
+      @if (telegram is not null)
       {
-        <p data-testid="telegram-state"><span class="badge success">Linked</span></p>
+        @* Never the chat id (spec §6 "Contact page"). *@
+        <p data-testid="telegram-state"><span class="badge success">Linked</span> <span class="hint">on @Day(telegram.VerifiedAt)</span></p>
       }
       else
       {
-        <p data-testid="telegram-state"><span class="badge">Not linked — coming soon</span> <span class="hint">Telegram linking will add a link and QR code here.</span></p>
+        <p data-testid="telegram-state"><span class="badge">Not linked</span></p>
+      }
+
+      @if (_link is not null)
+      {
+        <div class="link-panel" data-telegram-link data-status-url="contacts/@_contact.HandleName/telegram-link/@_link.Id" data-testid="telegram-link">
+          <p data-while-pending>
+            Send this link to @_contact.Name, or let them scan the QR code with their phone. When they open it in Telegram and press
+            <strong>Start</strong>, this page shows that they're linked.
+          </p>
+          <div class="copy-row" data-while-pending>
+            <input readonly value="@_link.Url" aria-label="Telegram link" data-telegram-link-url data-testid="telegram-link-url" />
+            <button type="button" class="secondary" data-copy>Copy</button>
+          </div>
+          <div data-while-pending>
+            <QrCode Text="@_link.Url" Label="QR code of the Telegram link" TestId="telegram-qr" />
+          </div>
+          <p class="hint" data-while-pending>It works once, until @_link.ExpiresAt.UtcDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) UTC. A new link replaces this one.</p>
+          <p class="notice success" role="status" data-when="linked" hidden>
+            Linked. <a href="contacts/@_contact.HandleName?saved=telegram">Reload the page</a> to choose where Telegram is used in the routing.
+          </p>
+          <p class="notice warning" role="status" data-when="expired" hidden>This link has expired. Create a new one.</p>
+          <p class="notice warning" role="status" data-when="replaced" hidden>A newer link replaced this one. <a href="contacts/@_contact.HandleName">Reload the page</a>.</p>
+        </div>
+        <script src="@Assets["telegram-link.js"]"></script>
+      }
+
+      <FieldError Errors="_errors" Field="@TelegramLinkField" />
+      <form method="post" @formname="link-telegram" @onsubmit="LinkTelegramAsync" class="inline-form">
+        <AntiforgeryToken />
+        <button type="submit" disabled="@(!_botConfigured)" aria-describedby="telegram-hint" data-testid="link-telegram">@(telegram is null ? "Link Telegram" : "Re-link Telegram")</button>
+        @if (_botConfigured)
+        {
+          <span class="hint" id="telegram-hint">Shows a one-time link and QR code for @_contact.Name. A Telegram chat can only be added this way.</span>
+        }
+        else
+        {
+          <span class="hint" id="telegram-hint" data-testid="telegram-needs-token"><a href="settings">Set the Telegram bot token on Settings first</a>.</span>
+        }
+      </form>
+      @if (telegram is not null)
+      {
+        <form method="post" @formname="remove-telegram" @onsubmit="RemoveTelegramAsync" class="inline-form">
+          <AntiforgeryToken />
+          <button type="submit" class="secondary">Remove Telegram</button>
+          <span class="hint">It's also removed from this contact's routing. The bot doesn't tell them.</span>
+        </form>
       }
     </div>
   </section>
@@ -138,8 +191,12 @@
 @code {
   private static readonly ChannelType[] Channels = [ChannelType.Telegram, ChannelType.Sms];
 
+  private const string TelegramLinkField = "telegram_link";
+
   private ContactDetails? _contact;
   private IReadOnlyDictionary<string, string[]>? _errors;
+  private bool _botConfigured;
+  private TelegramLink? _link;
 
   [CascadingParameter] public HttpContext HttpContext { get; set; } = default!;
 
@@ -168,7 +225,10 @@
     }
 
     _contact = result.Value;
+    _botConfigured = (await GetTelegramSettings.HandleAsync(HttpContext.RequestAborted)).Configured;
   }
+
+  private static string Day(DateTimeOffset? at) => at?.UtcDateTime.ToString("d MMM yyyy", CultureInfo.InvariantCulture) ?? "an unknown date";
 
   private EndpointView? Endpoint(ChannelType channel) => _contact?.Endpoints.FirstOrDefault(e => e.Channel == channel);
 
@@ -182,6 +242,33 @@
 
   private async Task RemoveSmsAsync() =>
     Handle(await RemoveContactEndpoint.HandleAsync(HttpContext.User.ToAuditActor(), Name, ChannelType.Sms, HttpContext.RequestAborted), "sms-removed");
+
+  private async Task RemoveTelegramAsync() =>
+    Handle(await RemoveContactEndpoint.HandleAsync(HttpContext.User.ToAuditActor(), Name, ChannelType.Telegram, HttpContext.RequestAborted), "telegram-removed");
+
+  /// <summary>
+  /// Shows the new link in this response instead of redirecting (an exception to Post/Redirect/Get): the token is shown
+  /// once and must never be in a URL, where it would reach the browser history and request logs.
+  /// </summary>
+  private async Task LinkTelegramAsync()
+  {
+    var result = await CreateTelegramLink.HandleAsync(HttpContext.User.ToAuditActor(), Name, HttpContext.RequestAborted);
+    if (result.IsSuccess)
+    {
+      _link = result.Value;
+      HttpContext.Response.Headers.CacheControl = "no-store";
+      return;
+    }
+
+    if (result.Error == TelegramLinkErrors.BotNotConfigured)
+    {
+      _errors = new Dictionary<string, string[]> { [TelegramLinkField] = [result.Error.Message] };
+      return;
+    }
+
+    _contact = null;
+    Navigation.NotFound();
+  }
 
   private async Task SetRoutingAsync()
   {
@@ -241,6 +328,8 @@
     "name" => "Name saved.",
     "sms" => "SMS number saved.",
     "sms-removed" => "SMS number removed.",
+    "telegram" => "Telegram linked.",
+    "telegram-removed" => "Telegram removed.",
     "routing" => "Routing saved.",
     _ => "Saved.",
   };

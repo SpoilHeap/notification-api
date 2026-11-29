@@ -87,8 +87,8 @@ public sealed class Contact
 
     /// <summary>
     /// Adds or replaces the Telegram endpoint (re-linking replaces the old chat, AC63). Only the Telegram linking flow
-    /// may call this: the chat proved itself by pressing Start, so it is verified (spec §6). The chat id is Telegram's
-    /// integer id. Returns false when the chat is unchanged.
+    /// may call this: the chat proved itself by pressing Start, so it is verified now (spec §6), even when it is the same
+    /// chat as before. The chat id is Telegram's integer id. Returns false when the chat is unchanged.
     /// </summary>
     public bool LinkTelegram(string chatId, DateTimeOffset now)
     {
@@ -104,13 +104,9 @@ public sealed class Contact
             return true;
         }
 
-        if (existing.Address == chatId)
-        {
-            return false;
-        }
-
+        var changed = existing.Address != chatId;
         existing.Change(chatId, now);
-        return true;
+        return changed;
     }
 
     /// <summary>Removes the channel's endpoint, and the channel from every priority, so routing stays valid (AC53).</summary>

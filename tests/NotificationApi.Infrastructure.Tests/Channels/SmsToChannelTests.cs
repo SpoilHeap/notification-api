@@ -163,11 +163,11 @@ public sealed class SmsToChannelTests : IDisposable
     }
 
     [Fact]
-    public void The_channel_is_registered_for_sms()
+    public void The_channel_is_registered_for_sms_next_to_telegram()
     {
         using var scope = Provider().CreateScope();
 
-        scope.ServiceProvider.GetServices<INotificationChannel>().ShouldHaveSingleItem().Type.ShouldBe(ChannelType.Sms);
+        scope.ServiceProvider.GetServices<INotificationChannel>().Select(c => c.Type).Order().ShouldBe([ChannelType.Telegram, ChannelType.Sms]);
     }
 
     public void Dispose()

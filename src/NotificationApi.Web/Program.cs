@@ -9,6 +9,7 @@ using NotificationApi.Web.Authentication;
 using NotificationApi.Web.Components;
 using NotificationApi.Web.Hosting;
 using NotificationApi.Web.Ingress;
+using NotificationApi.Web.Ui;
 
 if (HealthProbe.IsRequested(args))
 {
@@ -33,6 +34,9 @@ builder.Services.AddHostedService<HaEventSenderService>();
 // The delivery worker (ADR 0014). Registered after the event sender, so it stops first on shutdown and the events of
 // attempts that finish while stopping can still be sent.
 builder.Services.AddDelivery(builder.Configuration);
+
+// Long-polls Telegram for /start messages while a bot token is saved (spec §6 "Poller").
+builder.Services.AddHostedService<TelegramPollerService>();
 
 // The API contract is snake_case throughout (spec §4): instance_id, registered_at, idempotency_key.
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower);
@@ -67,6 +71,7 @@ app.UseAntiforgery();
 // Anonymous: the Docker HEALTHCHECK (--healthcheck) probes it from inside the container.
 app.MapHealthChecks("/health").AllowAnonymous();
 app.MapApiV1();
+app.MapUi();
 // Contract for the HA integration. Readable through Ingress only, so other add-ons can't enumerate the API.
 app.MapOpenApi().RequireAuthorization(AuthPolicies.Ingress);
 app.MapStaticAssets().RequireAuthorization(AuthPolicies.Ingress);
