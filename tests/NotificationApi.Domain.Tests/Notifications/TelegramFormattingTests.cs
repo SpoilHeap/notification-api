@@ -165,6 +165,26 @@ public sealed class TelegramFormattingTests
     [Theory]
     [InlineData(Max - 1)]
     [InlineData(Max)]
+    public void A_title_that_fits_but_leaves_no_room_for_the_message_is_kept_whole_and_the_message_dropped(int titleLength)
+    {
+        var title = new string('T', titleLength);
+
+        MessageFormatter.Telegram(title, "hello").ShouldBe($"<b>{title}</b>", "the title fits: no ellipsis");
+    }
+
+    [Fact]
+    public void A_title_that_leaves_exactly_room_for_the_newline_keeps_an_empty_message()
+    {
+        var title = new string('T', Max - 1); // the message budget is 0
+
+        var text = MessageFormatter.Telegram(title, string.Empty);
+
+        text.ShouldBe($"<b>{title}</b>\n");
+        Parsed(text).Length.ShouldBe(Max);
+    }
+
+    [Theory]
+    [InlineData(Max + 1)]
     [InlineData(Max + 500)]
     public void A_title_too_long_for_any_message_is_cut_and_the_message_dropped(int titleLength)
     {

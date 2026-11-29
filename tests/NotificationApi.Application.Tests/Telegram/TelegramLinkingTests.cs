@@ -24,7 +24,7 @@ public sealed class TelegramLinkingTests
     private static readonly TelegramBotCredentials Bot = new(BotToken, 123456789, "home_alerts_bot");
 
     private readonly RecipientsHarness _h = new();
-    private readonly InMemoryTelegramLinks _links = new();
+    private readonly InMemoryTelegramLinks _links;
     private readonly InMemorySettings _settings = new();
     private readonly FakeTelegramBotApi _telegram = new();
     private readonly ListLogger<HandleTelegramUpdate> _updateLog = new();
@@ -32,6 +32,7 @@ public sealed class TelegramLinkingTests
 
     public TelegramLinkingTests()
     {
+        _links = _h.Links; // shared with the harness's RemoveContactEndpoint
         _telegram.Bots[BotToken] = new TelegramBot(Bot.BotId, Bot.BotUsername);
         var row = AppSettings.CreateDefault(_h.Time.GetUtcNow());
         row.SetTelegram("protected:token", "Dsaw", Bot.BotId, Bot.BotUsername, _h.Time.GetUtcNow());
@@ -198,6 +199,55 @@ public sealed class TelegramLinkingTests
     }
 
     [Fact]
+    public async Task A_start_delivered_again_from_the_chat_it_linked_is_answered_as_linked_and_changes_nothing()
+    {
+        // Telegram redelivers an update until a poll confirms it (e.g. after a restart, or a poll cut short).
+        await _h.ContactAsync("alice", "Alice Smith");
+        var link = (await CreateAsync()).Value;
+        await StartAsync(AliceChat, $"/start {TokenOf(link)}");
+        var linkedAt = _h.Time.GetUtcNow();
+        var (saves, audits) = (_h.Journal.Saves, _h.Audit.Entries.Count);
+        _h.Time.Advance(TimeSpan.FromMinutes(5));
+
+        (await StartAsync(AliceChat, $"/start {TokenOf(link)}")).ShouldBe(TelegramUpdateOutcome.AlreadyLinked);
+
+        _telegram.Sent.Last().Message.ShouldBe(new TelegramOutgoingMessage(AliceChat, "You're linked as Alice Smith. Notifications from Home Assistant will arrive here.", Html: false));
+        (_h.Journal.Saves, _h.Audit.Entries.Count).ShouldBe((saves, audits));
+        Alice.EndpointFor(ChannelType.Telegram)!.VerifiedAt.ShouldBe(linkedAt);
+        _links.Links.Single().UsedAt.ShouldBe(linkedAt);
+        _updateLog.Entries.ShouldAllBe(e => !e.Text.Contains("734118652"));
+    }
+
+    [Fact]
+    public async Task A_used_token_sent_again_after_the_contact_was_linked_to_another_chat_is_refused()
+    {
+        await _h.ContactAsync("alice", "Alice");
+        var first = TokenOf((await CreateAsync()).Value);
+        await StartAsync(AliceChat, $"/start {first}");
+        await StartAsync(555, $"/start {TokenOf((await CreateAsync()).Value)}");
+
+        (await StartAsync(AliceChat, $"/start {first}")).ShouldBe(TelegramUpdateOutcome.Refused);
+
+        Alice.EndpointFor(ChannelType.Telegram)!.Address.ShouldBe("555");
+    }
+
+    [Fact]
+    public async Task A_token_deleted_while_linking_gets_the_polite_reply()
+    {
+        // E.g. Re-link was pressed at the same moment: the save finds the token row gone (a concurrency conflict).
+        await _h.ContactAsync("alice", "Alice");
+        var link = (await CreateAsync()).Value;
+        _h.Journal.ConflictNextTrySave = true;
+
+        (await StartAsync(AliceChat, $"/start {TokenOf(link)}")).ShouldBe(TelegramUpdateOutcome.Refused);
+
+        _telegram.Sent.Single().Message.Text.ShouldBe(TelegramReplies.Refused);
+        _h.Journal.Steps.Last().ShouldBe("conflict");
+        _updateLog.Entries.ShouldContain(e => e.Text.StartsWith("Refused a Telegram link: the token is gone: it was replaced or deleted meanwhile.", StringComparison.Ordinal));
+        _updateLog.Entries.ShouldNotContain(e => e.Text.StartsWith("Linked Telegram", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task AC62_An_expired_token_gets_the_polite_reply_and_changes_nothing()
     {
         await _h.ContactAsync("alice", "Alice");
@@ -235,6 +285,7 @@ public sealed class TelegramLinkingTests
     [InlineData("hello")]
     [InlineData("/help")]
     [InlineData("/started abc")]
+    [InlineData("/start@other_bot AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")] // addressed to another bot
     [InlineData(null)] // a photo or sticker
     public async Task Plain_start_or_any_other_message_gets_the_help_reply(string? text)
     {
@@ -245,6 +296,7 @@ public sealed class TelegramLinkingTests
 
     [Theory]
     [InlineData("/start@home_alerts_bot {0}")]
+    [InlineData("/start@HOME_ALERTS_BOT {0}")]
     [InlineData("/START {0}")]
     [InlineData("/start   {0}  ")]
     public async Task Start_variants_with_the_token_link_too(string format)
@@ -297,6 +349,25 @@ public sealed class TelegramLinkingTests
     }
 
     [Fact]
+    public async Task Removing_telegram_revokes_the_contacts_unused_links()
+    {
+        await _h.ContactAsync("alice", "Alice", sms: "+353871234567");
+        await _h.ContactAsync("bob", "Bob");
+        var used = (await CreateAsync()).Value;
+        await StartAsync(AliceChat, $"/start {TokenOf(used)}");
+        var pending = (await CreateAsync()).Value;
+        var bobs = (await CreateAsync("bob")).Value;
+
+        (await _h.RemoveEndpoint.HandleAsync(RecipientsHarness.Actor, "alice", ChannelType.Sms, CancellationToken.None)).Value.ShouldBeTrue();
+        _links.Links.Count.ShouldBe(3, "removing SMS leaves the Telegram links alone");
+        (await _h.RemoveEndpoint.HandleAsync(RecipientsHarness.Actor, "alice", ChannelType.Telegram, CancellationToken.None)).Value.ShouldBeTrue();
+
+        _links.Links.Select(l => l.Id).ShouldBe([used.Id, bobs.Id], ignoreOrder: true);
+        (await StartAsync(AliceChat, $"/start {TokenOf(pending)}")).ShouldBe(TelegramUpdateOutcome.Refused);
+        Alice.Endpoints.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task One_chat_may_be_linked_to_several_contacts()
     {
         await _h.ContactAsync("alice", "Alice");
@@ -344,18 +415,22 @@ public sealed class TelegramLinkingTests
         _h.Store.Contacts.Clear(); // the database deletes its tokens too (cascade); here the token is left behind
 
         (await StartAsync(AliceChat, $"/start {TokenOf(link)}")).ShouldBe(TelegramUpdateOutcome.Refused);
+        _updateLog.Entries.ShouldContain(e => e.Text.StartsWith("Refused a Telegram link: the token is for a contact that was not found.", StringComparison.Ordinal));
     }
 
     [Theory]
     [InlineData("/start abc", "abc")]
-    [InlineData("/start@bot abc", "abc")]
+    [InlineData("/start@home_alerts_bot abc", "abc")]
+    [InlineData("/start@Home_Alerts_BOT abc", "abc")]
+    [InlineData("/start@other_bot abc", null)]
+    [InlineData("/start@home_alerts_bot_2 abc", null)]
     [InlineData("/start\nabc", "abc")]
     [InlineData("/start", null)]
     [InlineData("/startabc", null)]
     [InlineData("start abc", null)]
     [InlineData(null, null)]
     public void The_start_parameter_is_read_as_telegram_sends_it(string? text, string? expected) =>
-        HandleTelegramUpdate.StartParameter(text).ShouldBe(expected);
+        HandleTelegramUpdate.StartParameter(text, "home_alerts_bot").ShouldBe(expected);
 
     private Task<Result<TelegramLink>> CreateAsync(string contact = "alice") =>
         Create.HandleAsync(RecipientsHarness.Actor, contact, CancellationToken.None);

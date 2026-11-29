@@ -100,13 +100,14 @@ internal sealed class TelegramBotClient(IHttpClientFactory clients) : ITelegramB
                 return answer.Result;
             }
 
-            if (answer is null && response.IsSuccessStatusCode)
+            var description = Clean(answer?.Description, botToken);
+            if (response.IsSuccessStatusCode && description is null)
             {
-                return TelegramApiErrors.InvalidAnswer(status, "not JSON");
+                // A 2xx that is neither "ok": true nor an error Telegram explains (e.g. "{}" from a proxy).
+                return TelegramApiErrors.InvalidAnswer(status, answer is null ? "not JSON" : "no \"ok\": true");
             }
 
-            var description = Clean(answer?.Description, botToken) ?? response.ReasonPhrase ?? "no details";
-            return TelegramApiErrors.Rejected(status, description);
+            return TelegramApiErrors.Rejected(status, description ?? response.ReasonPhrase ?? "no details");
         }
         catch (TimeoutRejectedException)
         {

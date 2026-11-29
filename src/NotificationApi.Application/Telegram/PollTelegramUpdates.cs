@@ -7,7 +7,9 @@ namespace NotificationApi.Application.Telegram;
 /// <summary>
 /// One long poll of the update poller (spec §6 "Poller"): reads the bot token, asks <c>getUpdates</c> for the updates
 /// from <c>offset</c>, and answers each with <see cref="HandleTelegramUpdate"/>, in order. The poller loop (Web) owns the
-/// offset, the backoff and the restart on a token change. Scoped: use a new scope per poll.
+/// offset, the backoff and the restart on a token change. An offset belongs to the bot whose updates it counts, so it is
+/// used only while the saved token is still for that bot (a new token for the same bot keeps it). Scoped: use a new
+/// scope per poll.
 /// </summary>
 public sealed partial class PollTelegramUpdates(
     ReadTelegramBotToken readToken,
@@ -15,12 +17,20 @@ public sealed partial class PollTelegramUpdates(
     HandleTelegramUpdate handle,
     ILogger<PollTelegramUpdates> logger)
 {
-    public async Task<TelegramPollResult> HandleAsync(long? offset, CancellationToken cancellationToken)
+    /// <param name="offset">The next update id to ask for, from the last poll.</param>
+    /// <param name="offsetBotId">The bot <paramref name="offset"/> was for; for another bot it is dropped.</param>
+    /// <param name="cancellationToken">Cancels the poll.</param>
+    public async Task<TelegramPollResult> HandleAsync(long? offset, long? offsetBotId, CancellationToken cancellationToken)
     {
         var bot = await readToken.HandleAsync(cancellationToken);
         if (bot.IsFailure)
         {
             return bot.Error == TelegramErrors.NotConfigured ? TelegramPollResult.Idle : TelegramPollResult.Failed(bot.Error, null, offset);
+        }
+
+        if (offsetBotId != bot.Value.BotId)
+        {
+            offset = null; // another bot's update ids
         }
 
         var updates = await telegram.GetUpdatesAsync(bot.Value.BotToken, offset, cancellationToken);
@@ -73,7 +83,10 @@ public enum TelegramPollKind
 /// <param name="Kind">What happened.</param>
 /// <param name="BotUsername">The bot polled, when the token could be read.</param>
 /// <param name="BotId">Its id: a different id means the offset no longer applies.</param>
-/// <param name="NextOffset">The offset for the next poll (unchanged when nothing was confirmed).</param>
+/// <param name="NextOffset">
+/// The offset for the next poll (unchanged when nothing was confirmed), for <paramref name="BotId"/>; with no bot, the
+/// offset it was given.
+/// </param>
 /// <param name="Updates">How many updates the poll returned.</param>
 /// <param name="Error">Why it failed.</param>
 public sealed record TelegramPollResult(TelegramPollKind Kind, string? BotUsername, long? BotId, long? NextOffset, int Updates, Error? Error)

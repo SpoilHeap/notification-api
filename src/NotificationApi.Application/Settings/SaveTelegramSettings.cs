@@ -14,10 +14,13 @@ namespace NotificationApi.Application.Settings;
 /// because contacts linked to the old bot must link again. The token is encrypted before it is stored and is never
 /// logged, audited or shown again (only masked). The change is audited (AC82). The channel reads the token at send
 /// time, and <see cref="TelegramBotChanges"/> restarts the update poller, so a change applies without a restart.
+/// Changing the bot deletes every unused link token (spec §6 "Changing the bot"): those links name the old bot.
 /// </summary>
 public sealed partial class SaveTelegramSettings(
     ISettingsRepository settings,
     ISecretProtector protector,
+    ITimeLimitedProtector confirmationProtector,
+    ITelegramLinkRepository links,
     ITelegramBotApi telegram,
     IUnitOfWork unitOfWork,
     AuditTrail audit,
@@ -26,6 +29,12 @@ public sealed partial class SaveTelegramSettings(
     ILogger<SaveTelegramSettings> logger)
 {
     public const string EntityKey = "telegram";
+
+    /// <summary>The purpose the pending token of a "different bot" warning is protected for (see <see cref="ITimeLimitedProtector"/>).</summary>
+    public const string PendingTokenPurpose = "Telegram.PendingBotToken";
+
+    /// <summary>How long the admin has to confirm a "different bot" warning.</summary>
+    public static readonly TimeSpan ConfirmationLifetime = TimeSpan.FromMinutes(15);
 
     public async Task<Result<SaveTelegramOutcome>> HandleAsync(AuditActor actor, SaveTelegramSettingsCommand command, CancellationToken cancellationToken)
     {
@@ -51,7 +60,7 @@ public sealed partial class SaveTelegramSettings(
         if (changesBot && command.ConfirmedBotId != bot.Value.Id)
         {
             LogNeedsConfirmation(logger, previousUsername, bot.Value.Username);
-            return SaveTelegramOutcome.Confirm(new TelegramBotChange(previousUsername, bot.Value.Username, bot.Value.Id, protector.Protect(token)));
+            return SaveTelegramOutcome.Confirm(new TelegramBotChange(previousUsername, bot.Value.Username, bot.Value.Id, confirmationProtector.Protect(PendingTokenPurpose, token, ConfirmationLifetime)));
         }
 
         var now = time.GetUtcNow();
@@ -61,6 +70,14 @@ public sealed partial class SaveTelegramSettings(
         if (current is null)
         {
             settings.Add(row);
+        }
+
+        if (changesBot)
+        {
+            foreach (var link in await links.ListUnusedAsync(contactId: null, cancellationToken))
+            {
+                links.Remove(link);
+            }
         }
 
         var summary = changesBot
@@ -73,11 +90,14 @@ public sealed partial class SaveTelegramSettings(
         return SaveTelegramOutcome.Done(TelegramSettingsView.From(row));
     }
 
-    /// <summary>Saves the token a "different bot" warning carried, once the admin confirms it.</summary>
+    /// <summary>
+    /// Saves the token a "different bot" warning carried, once the admin confirms it within
+    /// <see cref="ConfirmationLifetime"/>. An expired, tampered or foreign pending token asks for the token again.
+    /// </summary>
     public async Task<Result<SaveTelegramOutcome>> ConfirmAsync(AuditActor actor, ConfirmTelegramBotCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        var token = string.IsNullOrEmpty(command.PendingToken) ? null : protector.Unprotect(command.PendingToken);
+        var token = string.IsNullOrEmpty(command.PendingToken) ? null : confirmationProtector.Unprotect(PendingTokenPurpose, command.PendingToken);
         if (token is not { IsSuccess: true })
         {
             LogRejected(logger, "unreadable pending token");

@@ -5,9 +5,10 @@ namespace NotificationApi.Web.Hosting;
 
 /// <summary>
 /// The Telegram update poller (spec §6 "Poller"): a thin loop around <see cref="PollTelegramUpdates"/>, one scope per
-/// poll. It keeps the <c>getUpdates</c> offset in memory only (Telegram keeps unconfirmed updates for 24 h, and a
-/// repeated <c>/start</c> is harmless). With no bot token saved it idles. <see cref="TelegramBotChanges"/> (a token saved
-/// or removed) cuts the current long poll short and starts again with the new token and a fresh offset. On an error it
+/// poll. It keeps the <c>getUpdates</c> offset in memory only (Telegram keeps unconfirmed updates for 24 h and sends
+/// them again, and answering a <c>/start</c> again is idempotent). With no bot token saved it idles.
+/// <see cref="TelegramBotChanges"/> (a token saved or removed) cuts the current long poll short and starts again with the
+/// new token, keeping the offset while the bot is the same one (a new token for another bot starts with none). On an error it
 /// waits <see cref="Backoff"/> (5 s, 10 s, 20 s, 40 s, then 60 s) and tries again; it logs a Warning when a run of
 /// failures starts (and again if the kind of error changes), Debug for the rest of the run, and Information when it
 /// recovers. A 409 Conflict gets its own explanation. It never calls <c>deleteWebhook</c>. Which bot it polls is logged
@@ -44,7 +45,7 @@ internal sealed partial class TelegramPollerService(
             while (!stoppingToken.IsCancellationRequested)
             {
                 var change = changes.NextChange; // before reading the token, so a change made meanwhile isn't missed
-                var outcome = await PollAsync(run.Offset, change, stoppingToken);
+                var outcome = await PollAsync(run, change, stoppingToken);
                 if (outcome is not var (result, exception))
                 {
                     run.Restart(); // the token changed mid-poll
@@ -65,10 +66,10 @@ internal sealed partial class TelegramPollerService(
     }
 
     /// <returns>The poll's result, or null if the token changed before it finished.</returns>
-    private async Task<(TelegramPollResult Result, Exception? Exception)?> PollAsync(long? offset, Task change, CancellationToken stoppingToken)
+    private async Task<(TelegramPollResult Result, Exception? Exception)?> PollAsync(RunState run, Task change, CancellationToken stoppingToken)
     {
         using var poll = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-        var polling = PollOnceAsync(offset, poll.Token);
+        var polling = PollOnceAsync(run.Offset, run.BotId, poll.Token);
 #pragma warning disable VSTHRD003 // The change signal is a TaskCompletionSource with asynchronous continuations: no deadlock.
         if (await Task.WhenAny(polling, change) == polling)
 #pragma warning restore VSTHRD003
@@ -90,12 +91,12 @@ internal sealed partial class TelegramPollerService(
         return null;
     }
 
-    private async Task<(TelegramPollResult Result, Exception? Exception)> PollOnceAsync(long? offset, CancellationToken cancellationToken)
+    private async Task<(TelegramPollResult Result, Exception? Exception)> PollOnceAsync(long? offset, long? offsetBotId, CancellationToken cancellationToken)
     {
         try
         {
             await using var scope = scopes.CreateAsyncScope();
-            return (await scope.ServiceProvider.GetRequiredService<PollTelegramUpdates>().HandleAsync(offset, cancellationToken), null);
+            return (await scope.ServiceProvider.GetRequiredService<PollTelegramUpdates>().HandleAsync(offset, offsetBotId, cancellationToken), null);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -112,18 +113,17 @@ internal sealed partial class TelegramPollerService(
     /// <summary>Updates the run and logs. Returns how long to wait before the next poll.</summary>
     private TimeSpan Record(RunState run, TelegramPollResult result, Exception? exception)
     {
-        if (result.BotId is { } botId && botId != run.BotId)
+        if (result.BotId is { } botId)
         {
+            // The offset is for this bot (the poll drops one that was for another bot).
             run.BotId = botId;
-            run.Offset = null; // another bot's update ids
+            run.Offset = result.NextOffset;
             if (run.AnnouncedBotId != botId)
             {
                 run.AnnouncedBotId = botId;
                 LogPolling(logger, result.BotUsername);
             }
         }
-
-        run.Offset = result.NextOffset ?? run.Offset;
         switch (result.Kind)
         {
             case TelegramPollKind.Idle:
@@ -202,8 +202,10 @@ internal sealed partial class TelegramPollerService(
 
     private sealed class RunState
     {
+        /// <summary>The next update id to ask for (kept across <see cref="Restart"/>, for <see cref="BotId"/> only).</summary>
         public long? Offset { get; set; }
 
+        /// <summary>The bot <see cref="Offset"/> belongs to.</summary>
         public long? BotId { get; set; }
 
         public int Failures { get; set; }
@@ -213,11 +215,12 @@ internal sealed partial class TelegramPollerService(
         /// <summary>The bot last logged as polled (kept across <see cref="Restart"/>, for the start and idle messages).</summary>
         public long? AnnouncedBotId { get; set; }
 
-        /// <summary>A new token, or none: start over (a new run of failures logs a Warning again).</summary>
+        /// <summary>
+        /// A new token, or none: a new run of failures logs a Warning again. The offset stays: the next poll drops it if
+        /// the token is now for another bot, and otherwise it keeps updates already answered from coming back.
+        /// </summary>
         public void Restart()
         {
-            Offset = null;
-            BotId = null;
             Failures = 0;
             LastErrorCode = null;
         }

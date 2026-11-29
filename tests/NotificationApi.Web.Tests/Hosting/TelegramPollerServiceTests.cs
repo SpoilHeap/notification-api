@@ -21,6 +21,7 @@ public sealed class TelegramPollerServiceTests : IAsyncLifetime
 {
     private const string Token = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";
     private const string NewToken = "123456789:AAFnewnewnewnewnewnewnewnewnewnewne";
+    private const string OtherBotToken = "987654321:AAGzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz";
 
     private readonly NotificationApiFactory _factory = new();
     private readonly ScriptedTelegram _telegram;
@@ -143,30 +144,52 @@ public sealed class TelegramPollerServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_token_change_cuts_the_long_poll_short_and_polls_again_with_the_new_token_from_a_fresh_offset()
+    public async Task A_token_change_cuts_the_long_poll_short_and_polls_again_with_the_new_token_keeping_the_offset_for_the_same_bot()
     {
-        var first = true;
-        _telegram.Script = ct =>
-        {
-            if (first)
-            {
-                first = false;
-                return Task.FromResult(Result<IReadOnlyList<TelegramUpdate>>.Success([new TelegramUpdate(41, new TelegramIncomingMessage(1, "private", "hi"))]));
-            }
-
-            return HangAsync(ct);
-        };
+        // Keeping the offset keeps already answered updates from coming back (Telegram redelivers unconfirmed ones).
+        _telegram.Script = AnswerOnceWithUpdate41ThenHang();
         await SaveTokenAsync(Token);
         await StartAsync();
         await TestRequests.WaitUntilAsync(() => _telegram.Calls.Count == 2, "the second poll hangs, as a long poll does");
         _telegram.Calls[1].Offset.ShouldBe(42);
 
-        await SaveTokenAsync(NewToken);
+        await SaveTokenAsync(NewToken); // a new token for the same bot (e.g. after /revoke)
 
         await TestRequests.WaitUntilAsync(() => _telegram.Calls.Count == 3, "it restarts at once");
-        _telegram.Calls[2].ShouldBe(new PollCall(NewToken, null, _time.GetUtcNow()));
+        _telegram.Calls[2].ShouldBe(new PollCall(NewToken, 42, _time.GetUtcNow()));
         _telegram.Cancelled.ShouldBe(1, "the old long poll was cancelled");
         PollerLogs("Warning").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_token_for_another_bot_starts_from_no_offset()
+    {
+        _telegram.Script = AnswerOnceWithUpdate41ThenHang();
+        await SaveTokenAsync(Token);
+        await StartAsync();
+        await TestRequests.WaitUntilAsync(() => _telegram.Calls.Count == 2, "polling from 42");
+
+        await SaveTokenAsync(OtherBotToken, botId: 987654321);
+
+        await TestRequests.WaitUntilAsync(() => _telegram.Calls.Count == 3, "it restarts at once");
+        _telegram.Calls[2].ShouldBe(new PollCall(OtherBotToken, null, _time.GetUtcNow()), "the offset counted the old bot's updates");
+    }
+
+    [Fact]
+    public async Task Removing_and_saving_a_token_for_the_same_bot_keeps_the_offset()
+    {
+        _telegram.Script = AnswerOnceWithUpdate41ThenHang();
+        await SaveTokenAsync(Token);
+        await StartAsync();
+        await TestRequests.WaitUntilAsync(() => _telegram.Calls.Count == 2, "polling from 42");
+        await RemoveTokenAsync();
+        await TestRequests.WaitUntilAsync(() => _telegram.Cancelled == 1, "the poll is cut short");
+        await _time.WaitForTimersAsync(1); // idle
+
+        await SaveTokenAsync(Token);
+
+        await TestRequests.WaitUntilAsync(() => _telegram.Calls.Count == 3, "polling again");
+        _telegram.Calls[2].ShouldBe(new PollCall(Token, 42, _time.GetUtcNow()));
     }
 
     [Fact]
@@ -234,6 +257,15 @@ public sealed class TelegramPollerServiceTests : IAsyncLifetime
         throw new InvalidOperationException("unreachable");
     }
 
+    /// <summary>The first poll answers with update 41 ("hi", answered with the help reply); later ones hang until cancelled.</summary>
+    private static Func<CancellationToken, Task<Result<IReadOnlyList<TelegramUpdate>>>> AnswerOnceWithUpdate41ThenHang()
+    {
+        var answered = 0;
+        return ct => Interlocked.Exchange(ref answered, 1) == 0
+            ? Task.FromResult(Result<IReadOnlyList<TelegramUpdate>>.Success([new TelegramUpdate(41, new TelegramIncomingMessage(1, "private", "hi"))]))
+            : HangAsync(ct);
+    }
+
     /// <summary>The first poll answers with no updates (as a long poll that timed out); later ones hang until cancelled.</summary>
     private static Func<CancellationToken, Task<Result<IReadOnlyList<TelegramUpdate>>>> AnswerOnceThenHang()
     {
@@ -252,7 +284,7 @@ public sealed class TelegramPollerServiceTests : IAsyncLifetime
         await _poller.StartAsync(TestContext.Current.CancellationToken);
     }
 
-    private async Task SaveTokenAsync(string token)
+    private async Task SaveTokenAsync(string token, long botId = 123456789)
     {
         await using (var scope = _factory.Services.CreateAsyncScope())
         {
@@ -265,7 +297,7 @@ public sealed class TelegramPollerServiceTests : IAsyncLifetime
                 settings.Add(row);
             }
 
-            row.SetTelegram(protector.Protect(token), null, 123456789, "home_alerts_bot", DateTimeOffset.UtcNow);
+            row.SetTelegram(protector.Protect(token), null, botId, botId == 123456789 ? "home_alerts_bot" : "other_bot", DateTimeOffset.UtcNow);
             await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(CancellationToken.None);
         }
 

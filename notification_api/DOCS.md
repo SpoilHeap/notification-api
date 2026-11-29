@@ -77,8 +77,9 @@ cut to Telegram's limit of 4096 characters (ending with `…`) when they're long
 
 **Changing the bot.** Pasting a token for a *different* bot shows a warning first, because a bot can
 only message people who pressed **Start** on it: contacts linked to the old bot have to link again.
-Their Telegram details and routing are kept. A new token for the *same* bot (after `/revoke` in
-BotFather) is saved without a warning.
+Their Telegram details and routing are kept, and links not used yet stop working (they're for the old
+bot). Confirm within 15 minutes, or paste the token again. A new token for the *same* bot (after
+`/revoke` in BotFather) is saved without a warning.
 
 **Remove Telegram bot token** stops Telegram sending: Telegram deliveries then fail with "Telegram is
 not configured" until a token is saved again. Linked contacts stay linked.
@@ -103,7 +104,8 @@ contact was linked, never their chat id.
 
 **Re-link Telegram** makes a new link for an already linked contact, for example when they get a new
 phone number or account: their new chat replaces the old one and the routing is kept. **Remove
-Telegram** unlinks them and takes Telegram out of their routing; the bot doesn't tell them.
+Telegram** unlinks them, takes Telegram out of their routing and cancels any link of theirs not used
+yet; the bot doesn't tell them.
 
 The bot only answers private chats. Anything else people send it gets *"This bot sends notifications
 from Home Assistant. To receive them, open the link you were given."*, and messages in groups are

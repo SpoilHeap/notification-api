@@ -70,6 +70,72 @@ public sealed class TelegramLinkRepositoryTests
     }
 
     [Fact]
+    public async Task Unused_links_are_listed_for_one_contact_or_for_everyone()
+    {
+        await using var database = await SqliteTestDatabase.CreateMigratedAsync(_ct);
+        var alice = await AddContactAsync(database, "alice");
+        var bob = await AddContactAsync(database, "bob");
+        var aliceUnused = TelegramLinkToken.Issue(alice.Id, Now, out _);
+        var aliceExpired = TelegramLinkToken.Issue(alice.Id, Now.AddHours(-30), out _);
+        var aliceUsed = TelegramLinkToken.Issue(alice.Id, Now, out _);
+        aliceUsed.Use(Now);
+        var bobUnused = TelegramLinkToken.Issue(bob.Id, Now, out _);
+        await using (var db = database.CreateContext())
+        {
+            db.TelegramLinkTokens.AddRange(aliceUnused, aliceExpired, aliceUsed, bobUnused);
+            await db.SaveChangesAsync(_ct);
+        }
+
+        await using (var db = database.CreateContext())
+        {
+            var links = new TelegramLinkRepository(db);
+            (await links.ListUnusedAsync(alice.Id, _ct)).Select(l => l.Id).ShouldBe([aliceUnused.Id, aliceExpired.Id], ignoreOrder: true);
+            (await links.ListUnusedAsync(null, _ct)).Select(l => l.Id).ShouldBe([aliceUnused.Id, aliceExpired.Id, bobUnused.Id], ignoreOrder: true);
+        }
+    }
+
+    [Fact]
+    public async Task Using_a_link_deleted_meanwhile_is_a_conflict_that_saves_nothing_and_leaves_the_scope_clean()
+    {
+        // Re-link pressed while the bot answers /start: the token row is gone when the bot saves.
+        await using var database = await SqliteTestDatabase.CreateMigratedAsync(_ct);
+        var alice = await AddContactAsync(database, "alice");
+        var bob = await AddContactAsync(database, "bob");
+        var link = TelegramLinkToken.Issue(alice.Id, Now, out _);
+        var bobsLink = TelegramLinkToken.Issue(bob.Id, Now, out _);
+        await using (var db = database.CreateContext())
+        {
+            db.TelegramLinkTokens.AddRange(link, bobsLink);
+            await db.SaveChangesAsync(_ct);
+        }
+
+        await using var bot = database.CreateContext();
+        var unitOfWork = new EfUnitOfWork(bot);
+        var loaded = (await new TelegramLinkRepository(bot).FindAsync(link.Id, _ct)).ShouldNotBeNull();
+        var contact = (await new ContactRepository(bot).FindByIdAsync(alice.Id, _ct)).ShouldNotBeNull();
+        await using (var page = database.CreateContext())
+        {
+            await page.TelegramLinkTokens.Where(l => l.Id == link.Id).ExecuteDeleteAsync(_ct);
+        }
+
+        contact.LinkTelegram("2002", Now.AddMinutes(1));
+        loaded.Use(Now.AddMinutes(1));
+
+        (await unitOfWork.TrySaveChangesAsync(_ct)).ShouldBeFalse();
+        bot.ChangeTracker.Entries().ShouldBeEmpty();
+
+        // The next update in the same scope saves only its own changes.
+        var next = (await new TelegramLinkRepository(bot).FindAsync(bobsLink.Id, _ct)).ShouldNotBeNull();
+        next.Use(Now.AddMinutes(2));
+        (await unitOfWork.TrySaveChangesAsync(_ct)).ShouldBeTrue();
+        await using (var db = database.CreateContext())
+        {
+            (await new ContactRepository(db).FindByIdAsync(alice.Id, _ct))!.EndpointFor(Domain.Notifications.ChannelType.Telegram)!.Address.ShouldBe("1001");
+            (await new TelegramLinkRepository(db).FindAsync(bobsLink.Id, _ct))!.UsedAt.ShouldBe(Now.AddMinutes(2));
+        }
+    }
+
+    [Fact]
     public async Task Deleting_a_contact_deletes_its_links()
     {
         await using var database = await SqliteTestDatabase.CreateMigratedAsync(_ct);

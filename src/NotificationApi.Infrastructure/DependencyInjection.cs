@@ -78,6 +78,7 @@ public static class DependencyInjection
                 keys.XmlRepository = new FileSystemXmlRepository(Directory.CreateDirectory(storage.Value.KeysPath), loggerFactory));
 
         services.AddSingleton<ISecretProtector, DataProtectionSecretProtector>();
+        services.AddSingleton<ITimeLimitedProtector, DataProtectionTimeLimitedProtector>();
     }
 
     private static void AddSupervisor(IServiceCollection services, IConfiguration configuration)

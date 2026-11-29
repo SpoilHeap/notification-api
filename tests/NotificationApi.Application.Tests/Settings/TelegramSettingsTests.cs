@@ -36,7 +36,9 @@ public sealed class TelegramSettingsTests
 
     private readonly TelegramBotChanges _changes = new();
 
-    private SaveTelegramSettings Save => new(_settings, _protector, _telegram, _journal, new AuditTrail(_audit, _time), _changes, _time, _log);
+    private readonly InMemoryTelegramLinks _links = new();
+
+    private SaveTelegramSettings Save => new(_settings, _protector, new FakeTimeLimitedProtector(_time), _links, _telegram, _journal, new AuditTrail(_audit, _time), _changes, _time, _log);
 
     private RemoveTelegramSettings Remove => new(_settings, _journal, new AuditTrail(_audit, _time), _changes, _time, NullLogger<RemoveTelegramSettings>.Instance);
 
@@ -187,6 +189,62 @@ public sealed class TelegramSettingsTests
 
         result.Error.FieldErrors[TelegramFields.BotToken].ShouldBe(["The confirmation has expired. Enter the bot token again."]);
         _telegram.GetMeCalls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_confirmation_works_for_15_minutes()
+    {
+        await SaveAsync(Token);
+        var early = (await SaveAsync(OtherBotToken)).Value.NeedsConfirmation!;
+        _time.Advance(TimeSpan.FromMinutes(15) - TimeSpan.FromSeconds(1));
+        (await Save.ConfirmAsync(RecipientsHarness.Actor, new ConfirmTelegramBotCommand(early.PendingToken, early.NewBotId), CancellationToken.None))
+            .Value.Saved.ShouldNotBeNull().BotUsername.ShouldBe("other_bot");
+        SaveTelegramSettings.ConfirmationLifetime.ShouldBe(TimeSpan.FromMinutes(15));
+    }
+
+    [Fact]
+    public async Task An_expired_confirmation_asks_for_the_token_again()
+    {
+        await SaveAsync(Token);
+        var change = (await SaveAsync(OtherBotToken)).Value.NeedsConfirmation!;
+        _time.Advance(TimeSpan.FromMinutes(15));
+
+        var result = await Save.ConfirmAsync(RecipientsHarness.Actor, new ConfirmTelegramBotCommand(change.PendingToken, change.NewBotId), CancellationToken.None);
+
+        result.Error.FieldErrors[TelegramFields.BotToken].ShouldBe(["The confirmation has expired. Enter the bot token again."]);
+        (await Read.HandleAsync(CancellationToken.None)).Value.BotToken.ShouldBe(Token);
+    }
+
+    [Fact]
+    public async Task A_confirmation_carrying_a_value_protected_for_something_else_is_refused()
+    {
+        await SaveAsync(Token);
+
+        // E.g. the stored (secrets-protected) token copied into the form.
+        var result = await Save.ConfirmAsync(RecipientsHarness.Actor, new ConfirmTelegramBotCommand(_protector.Protect(OtherBotToken), 987654321), CancellationToken.None);
+
+        result.Error.FieldErrors[TelegramFields.BotToken].ShouldBe(["The confirmation has expired. Enter the bot token again."]);
+        _telegram.GetMeCalls.ShouldBe([Token]);
+    }
+
+    [Fact]
+    public async Task Changing_the_bot_deletes_every_unused_link_but_a_new_token_for_the_same_bot_keeps_them()
+    {
+        await SaveAsync(Token);
+        var alice = Domain.Recipients.ContactId.New();
+        var bob = Domain.Recipients.ContactId.New();
+        var used = Domain.Telegram.TelegramLinkToken.Issue(alice, _time.GetUtcNow(), out _);
+        used.Use(_time.GetUtcNow());
+        _links.Links.AddRange([used, Domain.Telegram.TelegramLinkToken.Issue(alice, _time.GetUtcNow(), out _), Domain.Telegram.TelegramLinkToken.Issue(bob, _time.GetUtcNow(), out _)]);
+
+        await SaveAsync(SameBotNewToken);
+        _links.Links.Count.ShouldBe(3);
+        var change = (await SaveAsync(OtherBotToken)).Value.NeedsConfirmation!;
+        _links.Links.Count.ShouldBe(3, "nothing changes until the admin confirms");
+
+        await Save.ConfirmAsync(RecipientsHarness.Actor, new ConfirmTelegramBotCommand(change.PendingToken, change.NewBotId), CancellationToken.None);
+
+        _links.Links.ShouldBe([used], "a used link stays, so its status is still readable");
     }
 
     [Fact]

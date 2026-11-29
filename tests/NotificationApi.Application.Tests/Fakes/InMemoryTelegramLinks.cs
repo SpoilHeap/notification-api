@@ -18,6 +18,9 @@ internal sealed class InMemoryTelegramLinks : ITelegramLinkRepository
     public Task<IReadOnlyList<TelegramLinkToken>> ListReplaceableAsync(ContactId contactId, DateTimeOffset now, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<TelegramLinkToken>>([.. Links.Where(l => !l.IsUsed && (l.ContactId == contactId || l.IsExpired(now)))]);
 
+    public Task<IReadOnlyList<TelegramLinkToken>> ListUnusedAsync(ContactId? contactId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<TelegramLinkToken>>([.. Links.Where(l => !l.IsUsed && (contactId is null || l.ContactId == contactId))]);
+
     public void Add(TelegramLinkToken link) => Links.Add(link);
 
     public void Remove(TelegramLinkToken link) => Links.Remove(link);

@@ -50,8 +50,9 @@ public sealed record SaveTelegramOutcome(TelegramSettingsView? Saved, TelegramBo
 /// <param name="NewUsername">The new token's bot.</param>
 /// <param name="NewBotId">The new token's bot id, to send back with the confirmation.</param>
 /// <param name="PendingToken">
-/// The new token, encrypted with <see cref="ISecretProtector"/>, so the confirmation form can carry it without the
-/// token ever appearing in the page.
+/// The new token, encrypted with <see cref="ITimeLimitedProtector"/> for
+/// <see cref="SaveTelegramSettings.PendingTokenPurpose"/>, so the confirmation form can carry it without the token ever
+/// appearing in the page. It can be confirmed for <see cref="SaveTelegramSettings.ConfirmationLifetime"/> (15 minutes).
 /// </param>
 public sealed record TelegramBotChange(string? PreviousUsername, string NewUsername, long NewBotId, string PendingToken)
 {

@@ -78,6 +78,25 @@ internal sealed class Journal : IUnitOfWork, IPendingHaEvents
         return Task.CompletedTask;
     }
 
+    /// <summary>
+    /// Makes the next <see cref="TrySaveChangesAsync"/> report a conflict (a row changed or deleted meanwhile): nothing
+    /// is saved. (The real unit of work also forgets the pending changes; the in-memory stores can't.)
+    /// </summary>
+    public bool ConflictNextTrySave { get; set; }
+
+    public async Task<bool> TrySaveChangesAsync(CancellationToken cancellationToken)
+    {
+        if (ConflictNextTrySave)
+        {
+            ConflictNextTrySave = false;
+            Steps.Add("conflict");
+            return false;
+        }
+
+        await SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
     public void Enqueue(HaEvent haEvent)
     {
         Steps.Add($"enqueue {haEvent.Type}");

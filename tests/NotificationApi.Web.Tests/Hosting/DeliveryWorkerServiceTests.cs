@@ -87,6 +87,9 @@ public sealed class DeliveryWorkerServiceTests
     {
         public Task SaveChangesAsync(CancellationToken cancellationToken) =>
             saves.ShouldFail() ? throw new InvalidOperationException("The database is locked.") : inner.SaveChangesAsync(cancellationToken);
+
+        public Task<bool> TrySaveChangesAsync(CancellationToken cancellationToken) =>
+            saves.ShouldFail() ? throw new InvalidOperationException("The database is locked.") : inner.TrySaveChangesAsync(cancellationToken);
     }
 
     private static DeliveryWorkerService Worker(DeliveryApp app) =>

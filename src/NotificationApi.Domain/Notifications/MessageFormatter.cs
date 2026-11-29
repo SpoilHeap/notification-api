@@ -33,7 +33,7 @@ public static class MessageFormatter
     /// When that exceeds <see cref="TelegramMaxLength"/>, the message is cut (before escaping, so never inside an
     /// escape) to make the text exactly that long with a trailing <see cref="Ellipsis"/>; one shorter when the cut would
     /// split a surrogate pair. A title too long to leave room for any message (only possible past the API's own
-    /// limits) is cut the same way, ending with the ellipsis, and the message is dropped.
+    /// limits) is kept alone, the message dropped, and is itself cut the same way if it doesn't fit either.
     /// </summary>
     public static string Telegram(string? title, string message)
     {
@@ -44,8 +44,8 @@ public static class MessageFormatter
         }
 
         var messageBudget = TelegramMaxLength - title.Length - 1; // the newline counts
-        return messageBudget <= 0
-            ? $"<b>{Escape(Cut(title, TelegramMaxLength))}</b>"
+        return messageBudget < 0 || (messageBudget == 0 && message.Length > 0)
+            ? $"<b>{Escape(Fit(title, TelegramMaxLength))}</b>"
             : $"<b>{Escape(title)}</b>\n{Escape(Fit(message, messageBudget))}";
     }
 

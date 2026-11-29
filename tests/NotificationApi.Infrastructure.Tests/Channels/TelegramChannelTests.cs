@@ -104,6 +104,10 @@ public sealed class TelegramChannelTests : IDisposable
     [InlineData(502, "<html>Bad Gateway</html>", "Telegram answered HTTP 502: Bad Gateway")]
     [InlineData(500, "", "Telegram answered HTTP 500: Internal Server Error")]
     [InlineData(200, "<html>captive portal</html>", "Telegram answered HTTP 200 with an unexpected body (not JSON).")]
+    [InlineData(200, "{}", "Telegram answered HTTP 200 with an unexpected body (no \"ok\": true).")]
+    [InlineData(200, """{"ok":false}""", "Telegram answered HTTP 200 with an unexpected body (no \"ok\": true).")]
+    [InlineData(200, """{"ok":false,"description":"  "}""", "Telegram answered HTTP 200 with an unexpected body (no \"ok\": true).")]
+    [InlineData(400, "{}", "Telegram answered HTTP 400: Bad Request")]
     public async Task Errors_map_to_a_failed_result_with_telegrams_description(int status, string body, string expected)
     {
         Respond("sendMessage", status, body);

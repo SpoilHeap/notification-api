@@ -67,6 +67,7 @@ public sealed class LayeringTests
         typeof(INotificationChannel),
         typeof(IDiscoveryPublisher),
         typeof(ISecretProtector),
+        typeof(ITimeLimitedProtector),
         typeof(IApiClientRepository),
         typeof(IUnitOfWork),
         typeof(IInstanceRepository),

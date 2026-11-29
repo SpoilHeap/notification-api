@@ -13,6 +13,7 @@ namespace NotificationApi.Application.Tests.Telegram;
 public sealed class PollTelegramUpdatesTests
 {
     private const string BotToken = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";
+    private const long BotId = 123456789;
 
     private readonly RecipientsHarness _h = new();
     private readonly InMemoryTelegramLinks _links = new();
@@ -32,7 +33,7 @@ public sealed class PollTelegramUpdatesTests
     [Fact]
     public async Task Without_a_token_it_is_idle_and_calls_nothing()
     {
-        (await Poll.HandleAsync(null, CancellationToken.None)).ShouldBe(TelegramPollResult.Idle);
+        (await Poll.HandleAsync(null, BotId, CancellationToken.None)).ShouldBe(TelegramPollResult.Idle);
 
         _telegram.GetUpdatesCalls.ShouldBeEmpty();
     }
@@ -43,7 +44,7 @@ public sealed class PollTelegramUpdatesTests
         SaveToken();
         _protector.Broken = true;
 
-        var result = await Poll.HandleAsync(7, CancellationToken.None);
+        var result = await Poll.HandleAsync(7, BotId, CancellationToken.None);
 
         (result.Kind, result.Error, result.NextOffset).ShouldBe((TelegramPollKind.Failed, TelegramErrors.UnreadableToken, (long?)7));
         _telegram.GetUpdatesCalls.ShouldBeEmpty();
@@ -64,7 +65,7 @@ public sealed class PollTelegramUpdatesTests
             new TelegramUpdate(11, new TelegramIncomingMessage(-3003, "group", "hi")),
         ]));
 
-        var result = await Poll.HandleAsync(10, CancellationToken.None);
+        var result = await Poll.HandleAsync(10, BotId, CancellationToken.None);
 
         (result.Kind, result.NextOffset, result.Updates, result.BotId, result.BotUsername).ShouldBe((TelegramPollKind.Polled, (long?)13, 3, (long?)123456789, "home_alerts_bot"));
         _telegram.GetUpdatesCalls.ShouldBe([(BotToken, (long?)10)]);
@@ -77,8 +78,23 @@ public sealed class PollTelegramUpdatesTests
     {
         SaveToken();
 
-        (await Poll.HandleAsync(null, CancellationToken.None)).ShouldBe(TelegramPollResult.Polled(new TelegramBotCredentials(BotToken, 123456789, "home_alerts_bot"), null, 0));
-        (await Poll.HandleAsync(42, CancellationToken.None)).NextOffset.ShouldBe(42);
+        (await Poll.HandleAsync(null, BotId, CancellationToken.None)).ShouldBe(TelegramPollResult.Polled(new TelegramBotCredentials(BotToken, 123456789, "home_alerts_bot"), null, 0));
+        (await Poll.HandleAsync(42, BotId, CancellationToken.None)).NextOffset.ShouldBe(42);
+    }
+
+    [Fact]
+    public async Task An_offset_for_another_bot_is_dropped_and_one_for_this_bot_is_kept()
+    {
+        SaveToken();
+
+        var other = await Poll.HandleAsync(42, 987654321, CancellationToken.None);
+        var same = await Poll.HandleAsync(42, BotId, CancellationToken.None);
+        var unknown = await Poll.HandleAsync(42, null, CancellationToken.None);
+
+        _telegram.GetUpdatesCalls.Select(c => c.Offset).ShouldBe([null, 42, null]);
+        (other.NextOffset, other.BotId).ShouldBe(((long?)null, (long?)BotId), "the next offset is for the bot polled");
+        same.NextOffset.ShouldBe(42);
+        unknown.NextOffset.ShouldBeNull();
     }
 
     [Fact]
@@ -87,7 +103,7 @@ public sealed class PollTelegramUpdatesTests
         SaveToken();
         _telegram.Updates.Enqueue(TelegramApiErrors.Rejected(409, "Conflict: terminated by other getUpdates request"));
 
-        var result = await Poll.HandleAsync(5, CancellationToken.None);
+        var result = await Poll.HandleAsync(5, BotId, CancellationToken.None);
 
         (result.Kind, result.NextOffset, result.BotId).ShouldBe((TelegramPollKind.Failed, (long?)5, (long?)123456789));
         TelegramApiErrors.HttpStatusOf(result.Error!).ShouldBe(409);
@@ -106,7 +122,7 @@ public sealed class PollTelegramUpdatesTests
         var poll = new PollTelegramUpdates(new ReadTelegramBotToken(_settings, _protector), _telegram,
             new HandleTelegramUpdate(_h.Store, new ThrowingLinks(), _telegram, _h.Journal, _h.Trail, _h.Time, new ListLogger<HandleTelegramUpdate>()), _log);
 
-        var result = await poll.HandleAsync(20, CancellationToken.None);
+        var result = await poll.HandleAsync(20, BotId, CancellationToken.None);
 
         (result.Kind, result.NextOffset, result.Error!.Code).ShouldBe((TelegramPollKind.Failed, (long?)22, "telegram.update_failed"));
         _telegram.Sent.Count.ShouldBe(1, "update 22 waits for the next poll");
@@ -122,7 +138,7 @@ public sealed class PollTelegramUpdatesTests
         var poll = new PollTelegramUpdates(new ReadTelegramBotToken(_settings, _protector), _telegram,
             new HandleTelegramUpdate(_h.Store, new ThrowingLinks(cancelled), _telegram, _h.Journal, _h.Trail, _h.Time, new ListLogger<HandleTelegramUpdate>()), _log);
 
-        await Should.ThrowAsync<OperationCanceledException>(() => poll.HandleAsync(null, cancelled.Token));
+        await Should.ThrowAsync<OperationCanceledException>(() => poll.HandleAsync(null, BotId, cancelled.Token));
     }
 
     private void SaveToken()
@@ -148,6 +164,9 @@ public sealed class PollTelegramUpdatesTests
         }
 
         public Task<IReadOnlyList<TelegramLinkToken>> ListReplaceableAsync(Domain.Recipients.ContactId contactId, DateTimeOffset now, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<TelegramLinkToken>> ListUnusedAsync(Domain.Recipients.ContactId? contactId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public void Add(TelegramLinkToken link) => throw new NotSupportedException();

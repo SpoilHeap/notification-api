@@ -37,6 +37,12 @@ public enum TelegramUpdateOutcome
     /// <summary>A valid <c>/start &lt;token&gt;</c>: the contact is linked.</summary>
     Linked,
 
+    /// <summary>
+    /// The <c>/start &lt;token&gt;</c> that linked this chat, sent again (Telegram redelivers unconfirmed updates):
+    /// answered as linked, nothing changes.
+    /// </summary>
+    AlreadyLinked,
+
     /// <summary>A <c>/start &lt;token&gt;</c> with an unknown, used or expired token (AC62).</summary>
     Refused,
 

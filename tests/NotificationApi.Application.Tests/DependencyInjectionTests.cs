@@ -33,6 +33,7 @@ public sealed class DependencyInjectionTests
             .AddSingleton<IApiClientRepository>(clients)
             .AddSingleton<IUnitOfWork>(clients)
             .AddSingleton<ISecretProtector, FakeSecretProtector>()
+            .AddSingleton<ITimeLimitedProtector>(sp => new FakeTimeLimitedProtector(TimeProvider.System))
             .AddSingleton<IDiscoveryPublisher, FakeDiscoveryPublisher>()
             .AddSingleton<IInstanceRepository, InMemoryInstances>()
             .AddSingleton<IHaEventPublisher, FakeHaEventPublisher>()
