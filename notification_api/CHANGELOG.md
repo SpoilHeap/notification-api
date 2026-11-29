@@ -3,7 +3,7 @@
 All notable changes to this add-on are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [0.8.0] - 2026-11-29
 
 ### Added
 - **Telegram bot token** on the Settings page, with instructions for creating a bot with @BotFather. The token is checked with Telegram before it's saved (a rejected token is refused with Telegram's answer), stored encrypted, shown masked with the bot's `@username`, and never logged. Saving a token for a different bot asks for confirmation first (within 15 minutes), because contacts linked to the old bot must link again; confirming it cancels the links not used yet. Saving and removing it are recorded in the audit log.
