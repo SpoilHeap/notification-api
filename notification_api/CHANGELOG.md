@@ -3,7 +3,7 @@
 All notable changes to this add-on are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [0.9.0] - 2026-12-01
 
 ### Added
 - **Retention** on the Settings page: notifications, their delivery details and audit log entries are kept for 30 days by default, changeable from 1 to 365 days. Changing it is recorded in the audit log.
