@@ -65,6 +65,20 @@ public sealed class ApiClient
         return new ApiClient(ApiClientId.New(), name, token.ComputeHash(), protectedToken, now);
     }
 
+    /// <summary>
+    /// Replaces the token (spec §8.3 "Rotation"): both the hash and the encrypted copy, so the old token stops verifying
+    /// as soon as this is saved. The webhook and <see cref="LastUsedAt"/> are kept: they belong to the client, not the token.
+    /// </summary>
+    /// <param name="token">The new token. Only its hash is kept in clear.</param>
+    /// <param name="protectedToken">The same token, already encrypted by the caller.</param>
+    public void RotateToken(ApiToken token, string protectedToken)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+        ArgumentException.ThrowIfNullOrWhiteSpace(protectedToken);
+        TokenHash = token.ComputeHash();
+        ProtectedToken = protectedToken;
+    }
+
     public bool Accepts(ApiToken token)
     {
         ArgumentNullException.ThrowIfNull(token);

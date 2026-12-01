@@ -5,6 +5,7 @@
 @using NotificationApi.Application.Webhooks
 @inject GetIntegrationDetails GetIntegrationDetails
 @inject RevealApiToken RevealApiToken
+@inject RotateApiToken RotateApiToken
 @inject GetWebhook GetWebhook
 @inject SendTestEvent SendTestEvent
 
@@ -13,6 +14,26 @@
 <header class="page-header">
   <h1>Home Assistant integration</h1>
 </header>
+
+@if (Rotated == RotatedFlag)
+{
+  @* After Post/Redirect/Get: the outcome is the discovery status the rotation recorded (spec §8.3 "Rotation"). *@
+  @if (_details.Discovery.State == DiscoveryState.Published)
+  {
+    <p class="notice success" role="status" data-testid="rotate-result">
+      The API token was rotated and discovery was re-published. Home Assistant should update the integration with the new token within a few seconds.
+      If it asks you to re-authenticate instead, paste the new token from <strong>Reveal API token</strong> below.
+    </p>
+  }
+  else
+  {
+    <p class="notice warning" role="alert" data-testid="rotate-result">
+      The API token was rotated, but discovery @(_details.Discovery.State == DiscoveryState.Skipped ? "isn't available" : "couldn't be re-published")
+      (see Discovery below), so Home Assistant doesn't have the new token. It will ask you to re-authenticate the integration:
+      paste the new token from <strong>Reveal API token</strong> below.
+    </p>
+  }
+}
 
 <section class="card">
   <h2>Discovery</h2>
@@ -76,7 +97,29 @@
       }
     </dd>
   </dl>
-  @* TODO(token rotation): add a "Rotate token" action that replaces the token and re-publishes discovery. Out of scope for now. *@
+  @* Rotation (spec §8.3, AC75). It breaks the integration until HA has the new token, so the link asks first, as Delete does. *@
+  @if (Rotate == RotateConfirm)
+  {
+    <div class="notice warning" role="alert" data-testid="rotate-confirm">
+      <p>
+        The current token stops working immediately. The add-on re-publishes discovery with the new one, and Home Assistant
+        normally updates the integration by itself within a few seconds. Requests it makes in the meantime are rejected
+        and are not retried. If discovery can't reach Home Assistant, it asks you to re-authenticate the integration with the new token.
+      </p>
+      <form method="post" @formname="rotate-api-token" @onsubmit="RotateAsync" class="inline-form">
+        <AntiforgeryToken />
+        <button type="submit" class="danger">Rotate token</button>
+        <a href="integration">Cancel</a>
+      </form>
+    </div>
+  }
+  else
+  {
+    <p class="inline-form">
+      <a class="button secondary" href="integration?rotate=@RotateConfirm" data-testid="rotate-token">Rotate token…</a>
+      <span class="hint">Replaces the API token, for example if it may have leaked. You confirm it first.</span>
+    </p>
+  }
 </section>
 
 <section class="card">
@@ -120,7 +163,16 @@
   private WebhookRegistration? _webhook;
   private HaEventOutcome? _testOutcome;
 
+  private const string RotateConfirm = "confirm";
+  private const string RotatedFlag = "1";
+
   [CascadingParameter] public HttpContext HttpContext { get; set; } = default!;
+
+  /// <summary><c>confirm</c> shows the confirmation before the token is rotated.</summary>
+  [SupplyParameterFromQuery] public string? Rotate { get; set; }
+
+  /// <summary>Set by the redirect after a rotation, to show its outcome.</summary>
+  [SupplyParameterFromQuery] public string? Rotated { get; set; }
 
   protected override async Task OnInitializedAsync()
   {
@@ -139,6 +191,12 @@
     HaEventOutcomeKind.NotRegistered => "No webhook is registered, so the test event was not sent.",
     _ => $"Test event {outcome.EventId} was not delivered: {outcome.Error?.TrimEnd('.')}.",
   };
+
+  private async Task RotateAsync()
+  {
+    await RotateApiToken.HandleAsync(HttpContext.User.ToAuditActor(), HttpContext.RequestAborted);
+    PostRedirectGet.SeeOther(HttpContext, $"integration?rotated={RotatedFlag}");
+  }
 
   private async Task RevealAsync()
   {

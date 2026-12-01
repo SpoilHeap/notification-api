@@ -33,6 +33,7 @@ public static class DependencyInjection
         services.AddScoped<EnsureApiToken>();
         services.AddScoped<VerifyApiToken>();
         services.AddScoped<RevealApiToken>();
+        services.AddScoped<RotateApiToken>();
         services.AddScoped<PublishDiscovery>();
         services.AddScoped<GetIntegrationDetails>();
 
