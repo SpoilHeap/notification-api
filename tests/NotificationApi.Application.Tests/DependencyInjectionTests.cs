@@ -79,7 +79,7 @@ public sealed class DependencyInjectionTests
             typeof(GetNotification), typeof(GetChannels),
             typeof(GetTelegramSettings), typeof(SaveTelegramSettings), typeof(RemoveTelegramSettings), typeof(ReadTelegramBotToken),
             typeof(CreateTelegramLink), typeof(GetTelegramLinkStatus), typeof(HandleTelegramUpdate), typeof(PollTelegramUpdates),
-            typeof(GetRetentionSettings), typeof(SaveRetentionSettings), typeof(PurgeExpiredLogs),
+            typeof(GetRetentionSettings), typeof(SaveRetentionSettings), typeof(PurgeExpiredLogs), typeof(SendTestMessage),
         ];
         deliveryUseCases.ShouldAllBe(t => scope.ServiceProvider.GetService(t) != null);
         scope.ServiceProvider.GetServices<IChannelConfiguration>().Select(c => c.Channel).Order()

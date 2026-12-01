@@ -14,6 +14,8 @@
 @inject SetContactRouting SetContactRouting
 @inject GetTelegramSettings GetTelegramSettings
 @inject CreateTelegramLink CreateTelegramLink
+@inject GetSmsToSettings GetSmsToSettings
+@inject SendTestMessage SendTestMessage
 
 <PageTitle>@(_contact?.Name ?? "Contact") · Notification API</PageTitle>
 
@@ -73,6 +75,46 @@
           <span class="hint">It's also removed from this contact's routing.</span>
         </form>
       }
+
+      @* Send test (AC71). SMS costs money, so it asks first: the link shows the confirmation, as Delete does. *@
+      @{ var smsEndpoint = Endpoint(ChannelType.Sms); var smsReady = smsEndpoint is { IsVerified: true } && _smsConfigured; }
+      @if (Test == TestSms && _testResult is null)
+      {
+        @* Rendered even when it can't be sent, so a stale confirmation still gets an answer instead of a 400. *@
+        <div class="notice warning" role="alert" data-testid="test-sms-confirm">
+          @if (smsReady)
+          {
+            <p>This sends a real SMS to <code>@smsEndpoint!.MaskedAddress</code>, and SMS.to charges for it.</p>
+          }
+          <form method="post" @formname="test-sms" @onsubmit="SendTestSmsAsync" class="inline-form">
+            <AntiforgeryToken />
+            <button type="submit" disabled="@(!smsReady)" aria-describedby="test-sms-hint">Send test SMS</button>
+            <a href="contacts/@_contact.HandleName">Cancel</a>
+            @if (!smsReady)
+            {
+              @SmsTestHint(smsEndpoint)
+            }
+          </form>
+        </div>
+      }
+      else if (smsReady)
+      {
+        <p class="inline-form">
+          <a class="button secondary" href="contacts/@_contact.HandleName?test=@TestSms" data-testid="test-sms">Send test SMS…</a>
+          <span class="hint">Sends a short test message to this number, so you can check SMS.to works. You confirm it first: SMS.to charges for each message.</span>
+        </p>
+      }
+      else
+      {
+        <p class="inline-form">
+          <button type="button" class="secondary" disabled aria-describedby="test-sms-hint" data-testid="test-sms">Send test SMS…</button>
+          @SmsTestHint(smsEndpoint)
+        </p>
+      }
+      @if (_testResult is { Channel: ChannelType.Sms } smsResult)
+      {
+        <p class="notice @(smsResult.Sent ? "success" : "error")" role="status" data-testid="test-result">@smsResult.Text</p>
+      }
     </div>
 
     <div class="subsection">
@@ -125,6 +167,27 @@
           <span class="hint" id="telegram-hint" data-testid="telegram-needs-token"><a href="settings">Set the Telegram bot token on Settings first</a>.</span>
         }
       </form>
+      @{ var telegramReady = telegram is { IsVerified: true } && _botConfigured; }
+      <form method="post" @formname="test-telegram" @onsubmit="SendTestTelegramAsync" class="inline-form">
+        <AntiforgeryToken />
+        <button type="submit" class="secondary" disabled="@(!telegramReady)" aria-describedby="test-telegram-hint" data-testid="test-telegram">Send test message</button>
+        @if (telegram is not { IsVerified: true })
+        {
+          <span class="hint" id="test-telegram-hint">Link Telegram first.</span>
+        }
+        else if (!_botConfigured)
+        {
+          <span class="hint" id="test-telegram-hint"><a href="settings">Set the Telegram bot token on Settings first</a>.</span>
+        }
+        else
+        {
+          <span class="hint" id="test-telegram-hint">Sends a short test message to @_contact.Name's Telegram, so you can check the bot can reach them.</span>
+        }
+      </form>
+      @if (_testResult is { Channel: ChannelType.Telegram } telegramResult)
+      {
+        <p class="notice @(telegramResult.Sent ? "success" : "error")" role="status" data-testid="test-result">@telegramResult.Text</p>
+      }
       @if (telegram is not null)
       {
         <form method="post" @formname="remove-telegram" @onsubmit="RemoveTelegramAsync" class="inline-form">
@@ -193,16 +256,23 @@
 
   private const string TelegramLinkField = "telegram_link";
 
+  private const string TestSms = "sms";
+
   private ContactDetails? _contact;
   private IReadOnlyDictionary<string, string[]>? _errors;
   private bool _botConfigured;
   private TelegramLink? _link;
+  private bool _smsConfigured;
+  private TestResult? _testResult;
 
   [CascadingParameter] public HttpContext HttpContext { get; set; } = default!;
 
   [Parameter] public string Name { get; set; } = string.Empty;
 
   [SupplyParameterFromQuery] public string? Saved { get; set; }
+
+  /// <summary><c>sms</c> shows the confirmation before a test SMS is sent.</summary>
+  [SupplyParameterFromQuery] public string? Test { get; set; }
 
   [SupplyParameterFromForm(FormName = "rename-contact")] private RenameForm? Rename { get; set; }
 
@@ -226,6 +296,38 @@
 
     _contact = result.Value;
     _botConfigured = (await GetTelegramSettings.HandleAsync(HttpContext.RequestAborted)).Configured;
+    _smsConfigured = (await GetSmsToSettings.HandleAsync(HttpContext.RequestAborted)).Configured;
+  }
+
+  private RenderFragment SmsTestHint(EndpointView? endpoint) => endpoint is not { IsVerified: true }
+    ? @<span class="hint" id="test-sms-hint">Add an SMS number first.</span>
+    : @<span class="hint" id="test-sms-hint"><a href="settings">Set up SMS.to on Settings first</a>.</span>;
+
+  private Task SendTestSmsAsync() => SendTestAsync(ChannelType.Sms);
+
+  private Task SendTestTelegramAsync() => SendTestAsync(ChannelType.Telegram);
+
+  /// <summary>
+  /// Sends inline and shows the provider's answer in this response, as the Integration page's Send test event does
+  /// (no redirect: the outcome isn't stored anywhere to show after one).
+  /// </summary>
+  private async Task SendTestAsync(ChannelType channel)
+  {
+    var result = await SendTestMessage.HandleAsync(HttpContext.User.ToAuditActor(), Name, channel, HttpContext.RequestAborted);
+    if (result.IsSuccess)
+    {
+      _testResult = TestResult.From(result.Value);
+      return;
+    }
+
+    if (result.Error.Code == RecipientErrors.ContactNotFoundCode)
+    {
+      _contact = null;
+      Navigation.NotFound();
+      return;
+    }
+
+    _testResult = new TestResult(channel, false, result.Error.Message);
   }
 
   private static string Day(DateTimeOffset? at) => at?.UtcDateTime.ToString("d MMM yyyy", CultureInfo.InvariantCulture) ?? "an unknown date";
@@ -333,6 +435,20 @@
     "routing" => "Routing saved.",
     _ => "Saved.",
   };
+
+  /// <summary>The outcome of a Send test, as the page shows it.</summary>
+  private sealed record TestResult(ChannelType Channel, bool Sent, string Text)
+  {
+    public static TestResult From(TestMessageOutcome outcome)
+    {
+      var what = outcome.Channel == ChannelType.Sms ? $"test SMS to {outcome.MaskedAddress}" : "test Telegram message";
+      return outcome.Sent
+        ? new(outcome.Channel, true, outcome.Channel == ChannelType.Sms
+          ? $"Test SMS sent to {outcome.MaskedAddress}: SMS.to accepted it."
+          : "Test message sent: Telegram accepted it.")
+        : new(outcome.Channel, false, $"The {what} was not sent: {outcome.Error?.TrimEnd('.')}.");
+    }
+  }
 
   public sealed class RenameForm
   {

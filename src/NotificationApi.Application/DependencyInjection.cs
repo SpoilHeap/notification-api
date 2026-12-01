@@ -51,6 +51,7 @@ public static class DependencyInjection
         services.AddScoped<DeleteContact>();
         services.AddScoped<ListContacts>();
         services.AddScoped<GetContact>();
+        services.AddScoped<SendTestMessage>();
 
         services.AddScoped<CreateGroup>();
         services.AddScoped<RenameGroup>();
