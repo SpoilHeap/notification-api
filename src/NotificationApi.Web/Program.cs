@@ -38,6 +38,9 @@ builder.Services.AddDelivery(builder.Configuration);
 // Long-polls Telegram for /start messages while a bot token is saved (spec §6 "Poller").
 builder.Services.AddHostedService<TelegramPollerService>();
 
+// Deletes notifications, deliveries and audit entries older than the retention period, daily (AC73).
+builder.Services.AddHostedService<RetentionPurgeService>();
+
 // The API contract is snake_case throughout (spec §4): instance_id, registered_at, idempotency_key.
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower);
 builder.Services.AddProblemDetails();

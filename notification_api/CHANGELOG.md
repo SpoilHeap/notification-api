@@ -3,6 +3,16 @@
 All notable changes to this add-on are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Retention** on the Settings page: notifications, their delivery details and audit log entries are kept for 30 days by default, changeable from 1 to 365 days. Changing it is recorded in the audit log.
+- **Daily clean-up:** once a day, and a minute after the add-on starts, notifications (with their deliveries) and audit entries older than the retention period are deleted, and so are Telegram links that expired unused. A notification with a message still being sent or retried is kept until it's done. `GET /api/v1/notifications/{id}` answers `404` for a deleted one. The counts are written to the log.
+- **Send test** on a contact's page: **Send test SMS…** and **Send test message** (Telegram) send a short test message to that contact at once and show whether SMS.to or Telegram accepted it, or their error. A test SMS asks for confirmation first, because SMS.to charges for it. Tests aren't queued or retried, aren't notifications and fire no events; each one is recorded in the audit log (with the number masked). The buttons are greyed out with the reason until the contact has a number or is linked, and the channel is set up.
+
+### Changed
+- The database gets a new migration on start (the retention setting, and audit log times stored as numbers so old entries can be found).
+
 ## [0.8.0] - 2026-11-29
 
 ### Added

@@ -1,12 +1,16 @@
 @page "/settings"
 @using NotificationApi.Application.Common
+@using System.Globalization
 @using NotificationApi.Application.Settings
+@using NotificationApi.Domain.Settings
 @inject GetSmsToSettings GetSmsToSettings
 @inject SaveSmsToSettings SaveSmsToSettings
 @inject RemoveSmsToSettings RemoveSmsToSettings
 @inject GetTelegramSettings GetTelegramSettings
 @inject SaveTelegramSettings SaveTelegramSettings
 @inject RemoveTelegramSettings RemoveTelegramSettings
+@inject GetRetentionSettings GetRetentionSettings
+@inject SaveRetentionSettings SaveRetentionSettings
 
 <PageTitle>Settings · Notification API</PageTitle>
 
@@ -140,8 +144,29 @@
   }
 </section>
 
+<section class="card">
+  <h2>Retention</h2>
+  <p>
+    Sent notifications, their delivery details and the audit log are deleted once they are older than this.
+    The clean-up runs once a day (and shortly after the add-on starts). A notification that is still being delivered is
+    kept until it is done.
+  </p>
+  <form method="post" @formname="save-retention" @onsubmit="SaveRetentionAsync" class="stack">
+    <AntiforgeryToken />
+    <div class="field">
+      <label for="retention-days">Keep for (days)</label>
+      <input id="retention-days" name="Retention.Days" value="@Retention?.Days" type="number" inputmode="numeric" min="@AppSettings.MinRetentionDays" max="@AppSettings.MaxRetentionDays" step="1" required
+             aria-describedby="retention-days-hint error-@RetentionFields.Days" aria-invalid="@FieldError.Invalid(_retentionErrors, RetentionFields.Days)" data-testid="retention-days" />
+      <p class="hint" id="retention-days-hint">From @AppSettings.MinRetentionDays to @AppSettings.MaxRetentionDays days. The default is @AppSettings.DefaultRetentionDays.</p>
+      <FieldError Errors="_retentionErrors" Field="@RetentionFields.Days" />
+    </div>
+    <div class="form-actions"><button type="submit">Save retention</button></div>
+  </form>
+</section>
+
 @code {
   private SmsToSettingsView _smsTo = default!;
+  private IReadOnlyDictionary<string, string[]>? _retentionErrors;
   private IReadOnlyDictionary<string, string[]>? _errors;
   private TelegramSettingsView _telegram = default!;
   private IReadOnlyDictionary<string, string[]>? _telegramErrors;
@@ -157,11 +182,26 @@
 
   [SupplyParameterFromForm(FormName = "confirm-telegram")] private PendingTelegramForm? PendingTelegram { get; set; }
 
+  [SupplyParameterFromForm(FormName = "save-retention")] private RetentionForm? Retention { get; set; }
+
   protected override async Task OnInitializedAsync()
   {
     _telegram = await GetTelegramSettings.HandleAsync(HttpContext.RequestAborted);
     _smsTo = await GetSmsToSettings.HandleAsync(HttpContext.RequestAborted);
     SmsTo ??= new() { SenderId = _smsTo.SenderId };
+    Retention ??= new() { Days = (await GetRetentionSettings.HandleAsync(HttpContext.RequestAborted)).Days.ToString(CultureInfo.InvariantCulture) };
+  }
+
+  private async Task SaveRetentionAsync()
+  {
+    var result = await SaveRetentionSettings.HandleAsync(HttpContext.User.ToAuditActor(), Retention?.Days, HttpContext.RequestAborted);
+    if (result.IsSuccess)
+    {
+      PostRedirectGet.SeeOther(HttpContext, "settings?saved=retention");
+      return;
+    }
+
+    _retentionErrors = result.Error.FieldErrors;
   }
 
   private async Task SaveAsync()
@@ -221,6 +261,7 @@
     "telegram-removed" => "Telegram bot token removed.",
     "smsto" => "SMS.to settings saved.",
     "smsto-removed" => "SMS.to settings removed.",
+    "retention" => "Retention saved.",
     _ => "Saved.",
   };
 
@@ -231,6 +272,11 @@
     public string? SenderId { get; set; }
 
     public override string ToString() => $"SmsToForm {{ ApiKey = (redacted), SenderId = {SenderId} }}";
+  }
+
+  public sealed class RetentionForm
+  {
+    public string? Days { get; set; }
   }
 
   public sealed class TelegramForm

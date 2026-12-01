@@ -55,7 +55,19 @@ Creating, renaming or deleting a contact or group updates the integration's enti
 ### Audit log
 
 **Audit log** lists every change made in the web UI, newest first, with the Home Assistant user who
-made it. Phone numbers are masked there too.
+made it. Phone numbers are masked there too. Entries are kept for the retention period (see
+[Retention](#retention)).
+
+### Send a test message
+
+A contact's page has **Send test SMS…** next to their number and **Send test message** under
+Telegram. Each sends *"Notification API: Test message from Notification API."* to that contact
+straight away, and the page shows whether SMS.to or Telegram accepted it, or the error they gave (for
+example `Telegram answered HTTP 403: Forbidden: bot was blocked by the user`). An SMS costs money, so
+it asks you to confirm first. A test isn't a notification: it isn't retried, isn't listed by the API
+and fires no event in Home Assistant, but it is recorded in the audit log. The buttons are greyed out,
+with the reason, until the contact has a number (or is linked to Telegram) and the channel is set up on
+**Settings**.
 
 ## Telegram
 
@@ -144,6 +156,14 @@ The add-on's API also reports each notification's deliveries by its id (status, 
 error, never the message or addresses), and whether SMS and Telegram are configured. SMS counts as
 configured once an API key is saved, whether or not the key works, and Telegram once a bot token is
 saved.
+
+## Retention
+
+Sent notifications, their delivery details and the audit log are kept for **30 days** by default.
+Change it under **Retention** on the **Settings** page, from 1 to 365 days. Once a day (and a minute
+after the add-on starts) older ones are deleted; a notification still being sent or retried is kept
+until it's done. Telegram links that expired without being used are deleted at the same time.
+Contacts, groups and settings are never deleted by this.
 
 ## Home Assistant integration
 

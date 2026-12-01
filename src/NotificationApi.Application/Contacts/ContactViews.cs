@@ -7,6 +7,8 @@ namespace NotificationApi.Application.Contacts;
 /// <summary>An endpoint as the UI shows it: the address is always masked.</summary>
 public sealed record EndpointView(ChannelType Channel, string MaskedAddress, DateTimeOffset? VerifiedAt)
 {
+    public bool IsVerified => VerifiedAt is not null;
+
     internal static EndpointView From(Endpoint endpoint) => new(endpoint.Channel, endpoint.MaskedAddress, endpoint.VerifiedAt);
 }
 

@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Microsoft.Extensions.Hosting;
 using NotificationApi.Domain.Notifications;
+using NotificationApi.Web.Hosting;
 using NotificationApi.Web.Tests.Components;
 
 namespace NotificationApi.Web.Tests.Acceptance;
@@ -171,6 +173,10 @@ public sealed class TelegramLinkingAcceptanceTests : IDisposable
     {
         var factory = new NotificationApiFactory();
         _telegram.UseIn(factory);
+        // The fake clock jumps a day, which would also run the retention purge (AC73) and delete the expired link whose
+        // status AC62 reads. The purge has its own tests.
+        factory.TestServices.Add(services =>
+            services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(RetentionPurgeService))));
         var app = await DeliveryApp.StartAsync(fakeTime: fakeTime, channels: false, factory: factory);
         using var ui = UiClient.For(app.Factory);
         await ui.SubmitAsync("/settings", "save-telegram", ("Telegram.BotToken", FakeTelegram.Token));

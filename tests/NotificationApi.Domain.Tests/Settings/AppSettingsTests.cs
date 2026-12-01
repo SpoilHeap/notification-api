@@ -58,4 +58,37 @@ public sealed class AppSettingsTests
     {
         Should.Throw<ArgumentException>(() => AppSettings.CreateDefault(Now).SetTelegram(token, null, 1, username, Now));
     }
+
+    [Fact]
+    public void AC72_Retention_defaults_to_30_days()
+    {
+        AppSettings.CreateDefault(Now).RetentionDays.ShouldBe(30);
+        AppSettings.DefaultRetentionDays.ShouldBe(30);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(90)]
+    [InlineData(365)]
+    public void AC72_Retention_can_be_set_from_1_to_365_days(int days)
+    {
+        var row = AppSettings.CreateDefault(Now);
+
+        row.SetRetentionDays(days, Now.AddMinutes(1)).ShouldBe(days != 30);
+
+        row.RetentionDays.ShouldBe(days);
+        row.UpdatedAt.ShouldBe(days == 30 ? Now : Now.AddMinutes(1));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(366)]
+    public void AC72_Retention_outside_1_to_365_days_is_refused(int days)
+    {
+        var row = AppSettings.CreateDefault(Now);
+
+        Should.Throw<ArgumentOutOfRangeException>(() => row.SetRetentionDays(days, Now));
+        row.RetentionDays.ShouldBe(30);
+    }
 }
