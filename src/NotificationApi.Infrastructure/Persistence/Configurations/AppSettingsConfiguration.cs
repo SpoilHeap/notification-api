@@ -18,6 +18,7 @@ internal sealed class AppSettingsConfiguration : IEntityTypeConfiguration<AppSet
         builder.Property(s => s.TelegramBotTokenHint).HasMaxLength(8);
         builder.Property(s => s.TelegramBotId);
         builder.Property(s => s.TelegramBotUsername).HasMaxLength(AppSettings.MaxTelegramUsernameLength);
+        builder.Property(s => s.RetentionDays).IsRequired(); // the migration gives an existing row the default, 30
         builder.Property(s => s.UpdatedAt).IsRequired();
         builder.Ignore(s => s.SmsToConfigured);
         builder.Ignore(s => s.TelegramConfigured);

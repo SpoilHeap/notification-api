@@ -13,6 +13,7 @@ using NotificationApi.Application.Groups;
 using NotificationApi.Application.Instances;
 using NotificationApi.Application.Notifications;
 using NotificationApi.Application.Recipients;
+using NotificationApi.Application.Retention;
 using NotificationApi.Application.Settings;
 using NotificationApi.Application.Telegram;
 using NotificationApi.Application.Tests.Fakes;
@@ -46,6 +47,7 @@ public sealed class DependencyInjectionTests
             .AddSingleton<ISettingsRepository, InMemorySettings>()
             .AddSingleton<ITelegramBotApi, FakeTelegramBotApi>()
             .AddSingleton<ITelegramLinkRepository, InMemoryTelegramLinks>()
+            .AddSingleton<IRetentionStore, FakeRetentionStore>()
             .Configure<DiscoveryOptions>(o => o.Host = "addon-host")
             .BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
         await using var scope = provider.CreateAsyncScope();
@@ -77,6 +79,7 @@ public sealed class DependencyInjectionTests
             typeof(GetNotification), typeof(GetChannels),
             typeof(GetTelegramSettings), typeof(SaveTelegramSettings), typeof(RemoveTelegramSettings), typeof(ReadTelegramBotToken),
             typeof(CreateTelegramLink), typeof(GetTelegramLinkStatus), typeof(HandleTelegramUpdate), typeof(PollTelegramUpdates),
+            typeof(GetRetentionSettings), typeof(SaveRetentionSettings), typeof(PurgeExpiredLogs),
         ];
         deliveryUseCases.ShouldAllBe(t => scope.ServiceProvider.GetService(t) != null);
         scope.ServiceProvider.GetServices<IChannelConfiguration>().Select(c => c.Channel).Order()

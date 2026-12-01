@@ -13,7 +13,9 @@ internal sealed class AuditEntryConfiguration : IEntityTypeConfiguration<AuditEn
 
         // SQLite can't order by DateTimeOffset, so newest-first uses this insertion-ordered key.
         builder.Property(e => e.Id).ValueGeneratedOnAdd();
-        builder.Property(e => e.OccurredAt).IsRequired();
+        // Unix milliseconds, so the retention purge (AC73) can compare it (SQLite can't compare DateTimeOffset text).
+        builder.Property(e => e.OccurredAt).HasConversion<UnixMillisecondsConverter>().IsRequired();
+        builder.HasIndex(e => e.OccurredAt);
         builder.Property(e => e.HaUserId).HasMaxLength(AuditActor.MaxLength).IsRequired();
         builder.Property(e => e.HaUserDisplayName).HasMaxLength(AuditActor.MaxLength).IsRequired();
         builder.Property(e => e.Action).HasConversion<string>().HasMaxLength(16).IsRequired();

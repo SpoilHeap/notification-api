@@ -11,6 +11,7 @@ using NotificationApi.Application.Groups;
 using NotificationApi.Application.Instances;
 using NotificationApi.Application.Notifications;
 using NotificationApi.Application.Recipients;
+using NotificationApi.Application.Retention;
 using NotificationApi.Application.Settings;
 using NotificationApi.Application.Telegram;
 using NotificationApi.Application.Webhooks;
@@ -85,6 +86,11 @@ public static class DependencyInjection
         services.AddScoped<SaveTelegramSettings>();
         services.AddScoped<RemoveTelegramSettings>();
         services.AddScoped<ReadTelegramBotToken>();
+
+        // Retention (AC72, AC73): the setting, and the purge the daily background service runs.
+        services.AddScoped<GetRetentionSettings>();
+        services.AddScoped<SaveRetentionSettings>();
+        services.AddScoped<PurgeExpiredLogs>();
 
         // Telegram linking and the update poller (spec §6).
         services.AddSingleton<TelegramBotChanges>();

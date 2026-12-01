@@ -16,6 +16,7 @@ using NotificationApi.Application.Events;
 using NotificationApi.Application.Instances;
 using NotificationApi.Application.Notifications;
 using NotificationApi.Application.Recipients;
+using NotificationApi.Application.Retention;
 using NotificationApi.Application.Settings;
 using NotificationApi.Application.Telegram;
 using NotificationApi.Infrastructure.Channels;
@@ -67,6 +68,7 @@ public static class DependencyInjection
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<ISettingsRepository, SettingsRepository>();
         services.AddScoped<ITelegramLinkRepository, TelegramLinkRepository>();
+        services.AddScoped<IRetentionStore, RetentionStore>();
     }
 
     /// <summary>Data Protection keys live in /data/keys, so encrypted secrets and antiforgery tokens survive restarts, updates and backup restores.</summary>

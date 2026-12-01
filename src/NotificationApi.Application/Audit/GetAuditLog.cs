@@ -23,7 +23,6 @@ public sealed class GetAuditLog(IAuditLogRepository log)
 {
     public const int PageSize = 50;
 
-    // TODO(retention, spec AC73): the daily purge deletes entries older than the retention period. Not built yet.
     public async Task<AuditLogPage> HandleAsync(int page, CancellationToken cancellationToken)
     {
         var total = await log.CountAsync(cancellationToken);

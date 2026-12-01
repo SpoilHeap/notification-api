@@ -91,8 +91,8 @@ namespace NotificationApi.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("TEXT");
 
-                    b.Property<DateTimeOffset>("OccurredAt")
-                        .HasColumnType("TEXT");
+                    b.Property<long>("OccurredAt")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("Summary")
                         .IsRequired()
@@ -100,6 +100,8 @@ namespace NotificationApi.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("OccurredAt");
 
                     b.ToTable("AuditLog", (string)null);
                 });
@@ -300,6 +302,9 @@ namespace NotificationApi.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("NotificationApi.Domain.Settings.AppSettings", b =>
                 {
                     b.Property<int>("Id")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("RetentionDays")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("SmsToApiKeyHint")

@@ -15,6 +15,13 @@ public sealed class AppSettings
     /// <summary>Telegram usernames are 5–32 characters.</summary>
     public const int MaxTelegramUsernameLength = 32;
 
+    /// <summary>How long notifications, deliveries and audit entries are kept by default (spec §2, AC72).</summary>
+    public const int DefaultRetentionDays = 30;
+
+    public const int MinRetentionDays = 1;
+
+    public const int MaxRetentionDays = 365;
+
     private AppSettings(int id, DateTimeOffset updatedAt)
     {
         Id = id;
@@ -22,6 +29,12 @@ public sealed class AppSettings
     }
 
     public int Id { get; private set; }
+
+    /// <summary>
+    /// The retention period in days (AC72): the daily purge deletes notifications, their deliveries and audit entries
+    /// older than this (AC73). Between <see cref="MinRetentionDays"/> and <see cref="MaxRetentionDays"/>.
+    /// </summary>
+    public int RetentionDays { get; private set; } = DefaultRetentionDays;
 
     /// <summary>The SMS.to API key, encrypted with Data Protection. Null when SMS.to isn't configured.</summary>
     public string? SmsToProtectedApiKey { get; private set; }
@@ -108,6 +121,21 @@ public sealed class AppSettings
 
         TelegramProtectedBotToken = null;
         TelegramBotTokenHint = null;
+        UpdatedAt = now;
+        return true;
+    }
+
+    /// <summary>Sets the retention period. Returns false when it was already <paramref name="days"/>.</summary>
+    public bool SetRetentionDays(int days, DateTimeOffset now)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(days, MinRetentionDays);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(days, MaxRetentionDays);
+        if (days == RetentionDays)
+        {
+            return false;
+        }
+
+        RetentionDays = days;
         UpdatedAt = now;
         return true;
     }
