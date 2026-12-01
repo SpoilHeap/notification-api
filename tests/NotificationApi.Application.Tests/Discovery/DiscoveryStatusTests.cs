@@ -11,13 +11,26 @@ public sealed class DiscoveryStatusTests
     [Fact]
     public void Store_starts_pending_and_keeps_the_latest_status()
     {
-        var store = new DiscoveryStatusStore();
+        using var store = new DiscoveryStatusStore();
         store.Current.ShouldBe(DiscoveryStatus.Pending);
 
         store.Set(DiscoveryStatus.Published("uuid", 1, At));
 
         store.Current.ShouldBe(new DiscoveryStatus(DiscoveryState.Published, "uuid", null, 1, At));
         Should.Throw<ArgumentNullException>(() => store.Set(null!));
+    }
+
+    [Fact]
+    public void Only_the_latest_publication_is_current()
+    {
+        using var store = new DiscoveryStatusStore();
+
+        var first = store.BeginPublication();
+        store.IsLatest(first).ShouldBeTrue();
+        var second = store.BeginPublication();
+
+        store.IsLatest(first).ShouldBeFalse();
+        store.IsLatest(second).ShouldBeTrue();
     }
 
     [Fact]
@@ -31,7 +44,7 @@ public sealed class DiscoveryStatusTests
     [Fact]
     public void Integration_details_combine_the_status_and_the_manual_setup_values()
     {
-        var store = new DiscoveryStatusStore();
+        using var store = new DiscoveryStatusStore();
         store.Set(DiscoveryStatus.Skipped("why", At));
         var options = Options.Create(new DiscoveryOptions { Host = "addon-host", Port = 8080 });
 

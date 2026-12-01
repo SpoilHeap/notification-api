@@ -34,6 +34,28 @@ public sealed class ApiClientTests
         Should.Throw<ArgumentNullException>(() => client.Accepts(null!));
     }
 
+    [Fact]
+    public void Rotating_replaces_the_hash_and_the_protected_token_and_keeps_the_rest()
+    {
+        var old = ApiToken.Generate();
+        var client = ApiClient.Create("home_assistant", old, "protected-old", Now);
+        client.RegisterWebhook(new Uri("http://homeassistant:8123/api/webhook/abc"), "protected-secret", Now);
+        client.RecordUse(Now);
+        var id = client.Id;
+        var rotated = ApiToken.Generate();
+
+        client.RotateToken(rotated, "protected-new");
+
+        client.Accepts(rotated).ShouldBeTrue();
+        client.Accepts(old).ShouldBeFalse();
+        client.ProtectedToken.ShouldBe("protected-new");
+        client.Id.ShouldBe(id);
+        client.HasWebhook.ShouldBeTrue();
+        client.LastUsedAt.ShouldBe(Now);
+        Should.Throw<ArgumentNullException>(() => client.RotateToken(null!, "protected"));
+        Should.Throw<ArgumentException>(() => client.RotateToken(ApiToken.Generate(), " "));
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData(" ")]

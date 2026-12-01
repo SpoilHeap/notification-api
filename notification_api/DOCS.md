@@ -174,6 +174,15 @@ If Home Assistant doesn't offer the integration under **Settings → Devices & s
 open the add-on's **Integration** page. It shows whether discovery worked and, for manual setup, the
 host, port and API token (click **Reveal API token**). Treat the token like a password.
 
+**Rotating the API token.** If the token may have leaked, or the page says the stored token can't be
+decrypted, click **Rotate token…** on the **Integration** page and confirm. The old token stops working
+at once. The add-on re-publishes discovery with the new token, and Home Assistant normally updates the
+integration by itself within a few seconds. Anything Home Assistant sends in those seconds (for
+example a notification) fails and isn't retried. The page then says whether discovery was
+re-published. If it wasn't, or the add-on isn't running under the Supervisor, Home Assistant asks
+you to **re-authenticate** the integration. Click **Reveal API token**
+and paste the new token there. Rotating is recorded in the audit log, without the token.
+
 When the integration is set up, it registers a webhook so the add-on can send it delivery and
 recipient events. The **Integration** page shows the registered webhook, and **Send test event**
 sends a signed `webhook.test` event to it and shows Home Assistant's answer (the HTTP status, or the

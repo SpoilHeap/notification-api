@@ -4,6 +4,7 @@ using Microsoft.Extensions.Time.Testing;
 using NotificationApi.Application.ApiAccess;
 using NotificationApi.Application.Discovery;
 using NotificationApi.Application.Tests.Fakes;
+using NotificationApi.Domain.ApiClients;
 
 namespace NotificationApi.Application.Tests.Discovery;
 
@@ -137,13 +138,63 @@ public sealed class PublishDiscoveryTests : IDisposable
     {
         _publisher.Returns(DiscoveryErrors.Unreachable("connection refused"));
         using var cts = new CancellationTokenSource();
-        await cts.CancelAsync(); // the fakes ignore it; the backoff delay doesn't
+        var run = UseCase.HandleAsync(cts.Token);
+        (await _publisher.NextCallAsync(TestContext.Current.CancellationToken)).ShouldBeTrue();
 
-        await Should.ThrowAsync<OperationCanceledException>(() => UseCase.HandleAsync(cts.Token));
+        await cts.CancelAsync(); // during the backoff delay
+
+        await Should.ThrowAsync<OperationCanceledException>(run);
         _publisher.Messages.Count.ShouldBe(1);
     }
 
-    public void Dispose() => _publisher.Dispose();
+    [Fact]
+    public async Task Republishing_makes_one_attempt_with_the_given_token()
+    {
+        var token = ApiToken.Generate();
+        _publisher.Returns(DiscoveryErrors.Unreachable("connection refused"));
+
+        var status = await UseCase.RepublishAsync(token, TestContext.Current.CancellationToken);
+
+        _publisher.Messages.ShouldHaveSingleItem().Config.Token.ShouldBeSameAs(token);
+        status.ShouldBe(DiscoveryStatus.Failed(DiscoveryErrors.Unreachable("connection refused").Message, 1, _time.GetUtcNow()));
+        _status.Current.ShouldBe(status);
+    }
+
+    [Fact]
+    public async Task A_rotation_supersedes_a_start_up_publication_that_is_still_retrying_with_the_old_token()
+    {
+        _publisher.Returns(DiscoveryErrors.Unreachable("connection refused"), new DiscoveryReceipt("uuid-1"));
+        var startUp = UseCase.HandleAsync(TestContext.Current.CancellationToken);
+        _status.Current.State.ShouldBe(DiscoveryState.Pending);
+        var rotated = ApiToken.Generate();
+
+        var republished = await UseCase.RepublishAsync(rotated, TestContext.Current.CancellationToken);
+        _time.Advance(TimeSpan.FromSeconds(5)); // the start-up retry is due
+        var final = await startUp;
+
+        _publisher.Messages.Count.ShouldBe(2, "the start-up loop must not publish the old token after the rotation");
+        _publisher.Messages[1].Config.Token.ShouldBeSameAs(rotated);
+        republished.State.ShouldBe(DiscoveryState.Published);
+        final.ShouldBe(republished);
+        _status.Current.ShouldBe(republished);
+    }
+
+    [Fact]
+    public async Task Republishing_outside_ha_os_is_skipped()
+    {
+        _publisher.IsConfigured = false;
+
+        var status = await UseCase.RepublishAsync(ApiToken.Generate(), TestContext.Current.CancellationToken);
+
+        status.State.ShouldBe(DiscoveryState.Skipped);
+        _publisher.Messages.ShouldBeEmpty();
+    }
+
+    public void Dispose()
+    {
+        _publisher.Dispose();
+        _status.Dispose();
+    }
 
     /// <summary>Moves the fake clock past one backoff delay and waits for the next attempt (no real sleeping).</summary>
     private async Task AdvanceUntilAttemptAsync(int attempt, TimeSpan delay)
