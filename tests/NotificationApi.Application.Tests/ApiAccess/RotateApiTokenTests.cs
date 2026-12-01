@@ -16,6 +16,7 @@ public sealed class RotateApiTokenTests : IDisposable
     private readonly FakeSecretProtector _protector = new();
     private readonly FakeDiscoveryPublisher _publisher = new();
     private readonly DiscoveryStatusStore _status = new();
+    private readonly ApiTokenRotationGate _gate = new();
     private readonly InMemoryAuditLog _audit = new();
     private readonly ListLogger<RotateApiToken> _logger = new();
     private readonly ListLogger<PublishDiscovery> _discoveryLogger = new();
@@ -33,7 +34,7 @@ public sealed class RotateApiTokenTests : IDisposable
         _time,
         _discoveryLogger);
 
-    private RotateApiToken UseCase => new(_clients, _clients, _protector, new AuditTrail(_audit, _time), PublishDiscovery, _time, _logger);
+    private RotateApiToken UseCase => new(_clients, _clients, _protector, new AuditTrail(_audit, _time), PublishDiscovery, _gate, _time, _logger);
 
     [Fact]
     public async Task AC75_Rotation_replaces_the_token_so_the_old_one_is_rejected_and_the_new_one_accepted()
@@ -176,6 +177,31 @@ public sealed class RotateApiTokenTests : IDisposable
     }
 
     [Fact]
+    public async Task A_second_rotation_waits_until_the_first_has_published_so_the_newest_token_is_published_last()
+    {
+        await EnsureApiToken.HandleAsync(TestContext.Current.CancellationToken);
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _publisher.Hold = hold;
+
+        var first = UseCase.HandleAsync(RecipientsHarness.Actor, TestContext.Current.CancellationToken);
+        (await _publisher.NextCallAsync(TestContext.Current.CancellationToken)).ShouldBeTrue();
+        var savesDuringFirstPublish = _clients.Saves;
+        var second = UseCase.HandleAsync(RecipientsHarness.Actor, TestContext.Current.CancellationToken);
+
+        // The second rotation hasn't saved a token while the first is still publishing its own.
+        _clients.Saves.ShouldBe(savesDuringFirstPublish);
+        second.IsCompleted.ShouldBeFalse();
+
+        hold.SetResult();
+        await first;
+        await second;
+
+        _publisher.Messages.Count.ShouldBe(2);
+        _clients.Clients.Single().Accepts(_publisher.Messages[^1].Config.Token).ShouldBeTrue();
+        _clients.Clients.Single().Accepts(_publisher.Messages[0].Config.Token).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Requires_the_ha_user() =>
         await Should.ThrowAsync<ArgumentNullException>(() => UseCase.HandleAsync(null!, TestContext.Current.CancellationToken));
 
@@ -183,5 +209,6 @@ public sealed class RotateApiTokenTests : IDisposable
     {
         _publisher.Dispose();
         _status.Dispose();
+        _gate.Dispose();
     }
 }

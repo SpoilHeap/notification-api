@@ -154,8 +154,7 @@ The HA integration (Python, installed through HACS) lives in a separate repo, `n
   [0011 No NuGet lock files](docs/adr/0011-no-nuget-lock-files.md) ·
   [0012 API token hashed and encrypted](docs/adr/0012-api-token-hashed-and-encrypted.md) ·
   [0013 HA events from an in-process queue](docs/adr/0013-ha-events-sent-from-an-in-process-queue.md) ·
-  [0014 Persisted delivery queue](docs/adr/0014-persisted-delivery-queue.md) ·
-  [0015 Token rotation revokes at once](docs/adr/0015-token-rotation-revokes-at-once.md)
+  [0014 Persisted delivery queue](docs/adr/0014-persisted-delivery-queue.md)
 
 ## Licence
 

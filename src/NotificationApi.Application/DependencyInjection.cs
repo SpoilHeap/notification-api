@@ -29,6 +29,7 @@ public static class DependencyInjection
         services.AddOptions<DiscoveryOptions>().ValidateOnStart();
         services.AddSingleton<IValidateOptions<DiscoveryOptions>, DiscoveryOptionsValidator>();
         services.AddSingleton<DiscoveryStatusStore>();
+        services.AddSingleton<ApiTokenRotationGate>();
 
         services.AddScoped<EnsureApiToken>();
         services.AddScoped<VerifyApiToken>();

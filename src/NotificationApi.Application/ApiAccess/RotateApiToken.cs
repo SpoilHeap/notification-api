@@ -19,6 +19,7 @@ public sealed partial class RotateApiToken(
     ISecretProtector protector,
     AuditTrail audit,
     PublishDiscovery publishDiscovery,
+    ApiTokenRotationGate gate,
     TimeProvider time,
     ILogger<RotateApiToken> logger)
 {
@@ -29,6 +30,9 @@ public sealed partial class RotateApiToken(
     {
         ArgumentNullException.ThrowIfNull(actor);
 
+        // One rotation at a time, through the publish: otherwise a second rotation could save its token and then be
+        // overtaken by the first one's publish, leaving HA with a token the API no longer accepts.
+        using var _ = await gate.EnterAsync(cancellationToken);
         var token = ApiToken.Generate();
         var protectedToken = protector.Protect(token.Value);
         var client = await clients.FindByNameAsync(ApiClientNames.HomeAssistant, cancellationToken);

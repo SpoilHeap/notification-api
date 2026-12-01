@@ -17,6 +17,9 @@ internal sealed class FakeDiscoveryPublisher : IDiscoveryPublisher, IDisposable
     /// <summary>Runs on each call, before it's answered.</summary>
     public Action<DiscoveryMessage>? OnPublish { get; set; }
 
+    /// <summary>While set, each call waits for it before it's answered (after it's recorded and counted).</summary>
+    public TaskCompletionSource? Hold { get; set; }
+
     /// <summary>Waits for the next call. The timeout is only a safety net against a hung test, not a sleep.</summary>
     public Task<bool> NextCallAsync(CancellationToken cancellationToken) => _calls.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
 
@@ -30,17 +33,22 @@ internal sealed class FakeDiscoveryPublisher : IDiscoveryPublisher, IDisposable
         return this;
     }
 
-    public Task<Result<DiscoveryReceipt>> PublishAsync(DiscoveryMessage message, CancellationToken cancellationToken)
+    public async Task<Result<DiscoveryReceipt>> PublishAsync(DiscoveryMessage message, CancellationToken cancellationToken)
     {
         Messages.Add(message);
         OnPublish?.Invoke(message);
         _calls.Release();
+        if (Hold is { } hold)
+        {
+            await hold.Task.WaitAsync(cancellationToken);
+        }
+
         if (_results.TryDequeue(out var next))
         {
             _last = next;
         }
 
-        return Task.FromResult(_last);
+        return _last;
     }
 
     public void Dispose() => _calls.Dispose();
