@@ -3,7 +3,7 @@
 All notable changes to this add-on are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [0.10.0] - 2026-12-01
 
 ### Added
 - **Rotate token** on the Integration page. After a confirmation step it replaces the API token, and the old token stops working at once. It then re-publishes discovery so Home Assistant updates the integration with the new token. The page shows whether that worked. If it didn't, or there's no Supervisor, Home Assistant asks you to re-authenticate the integration, using the new token from **Reveal API token**. Rotating also recovers a stored token that can't be decrypted. Each rotation is recorded in the audit log (action `Rotate`), and the token never appears in the log or the audit log.
